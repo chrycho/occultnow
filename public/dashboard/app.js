@@ -7,6 +7,7 @@
     event: 0,
     events: [],
     loading: true,
+    searchProgress: "",
     lastSync: null,
     searchStatus: "idle",
     searchError: "",
@@ -61,20 +62,6 @@
   const periodLabel = () => ({ next24h: "NEXT 24 HOURS", nextweek: "NEXT 7 DAYS", nextmonth: "NEXT 30 DAYS" }[state.periodPreset] || `${inputDateLabel(state.searchStartDate)} — ${inputDateLabel(state.searchEndDate)}`);
   const current = () => state.events[state.event] || null;
   const measured = (value, digits, unit = "") => value != null && value !== "" && Number.isFinite(Number(value)) ? `${num(value, digits)}${unit ? ` ${unit}` : ""}` : "—";
-  const occultationLoader = () => `<svg class="occultation-loader" viewBox="0 16 240 62" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
-    <defs>
-      <filter id="occultationCurveGlow" x="-15%" y="-25%" width="130%" height="150%"><feGaussianBlur stdDeviation="2" /></filter>
-      <mask id="occultationTrailMask" maskUnits="userSpaceOnUse" x="0" y="0" width="240" height="88"><path class="occultation-curve-mask" pathLength="1" d="M8 28 H72 V68 H168 V28 H232" /></mask>
-    </defs>
-    <line class="occultation-baseline" x1="8" y1="28" x2="232" y2="28" />
-    <path class="occultation-curve-trail" pathLength="1" filter="url(#occultationCurveGlow)" mask="url(#occultationTrailMask)" d="M8 28 H72 V68 H168 V28 H232" />
-    <path class="occultation-curve" pathLength="1" d="M8 28 H72 V68 H168 V28 H232" />
-    <g class="occultation-star">
-      <circle class="occultation-star-halo" r="6" />
-      <circle class="occultation-star-glow" r="3.8" />
-      <circle class="occultation-star-core" r="2.2" />
-    </g>
-  </svg>`;
   const skyPosition = value => value == null || value === "" ? "—" : String(value).replace(/:/g, " ");
   function eventInstantParts(iso) {
     if (iso == null) return null;
@@ -646,8 +633,11 @@
     }
     const e = current();
     if (state.loading) {
-      const location = searchCoordinates(), locationMessage = location ? `Using observation site<br>${esc(searchLocationName())}` : "Waiting for an observation location.";
-      $("view").innerHTML = `<div class="loading">${occultationLoader()}<b>Finding events</b><span>${locationMessage}</span></div>`; return
+      const loader = cloneTemplate("searchLoadingTemplate");
+      loader.querySelector("[data-site]").textContent = searchLocationName();
+      loader.querySelector("[data-progress]").textContent = state.searchProgress;
+      $("view").replaceChildren(loader);
+      return;
     }
     if (state.view === "saved") {
       $("view").innerHTML = '<div class="under-construction"><i class="material-icons">construction</i><span class="eyebrow">YOUR EVENTS</span><h1>Under development</h1><p>This feature is still under construction and will be available in a future version.</p></div>'; return
@@ -1070,6 +1060,7 @@
     const loc = searchCoordinates();
     if (!loc) { state.searchStatus = "idle"; state.loading = false; state.dataStatus = state.events.length ? "saved" : "idle"; setConnection("idle", "Location required", "Enter valid coordinates"); if (!force) showToast("Choose an observation location before searching."); saveSnapshot(); render(); return }
     state.searchStatus = "searching";
+    state.searchProgress = "";
     state.searchError = "";
     if (!background) state.loading = true;
     setStatus("searching", background ? "Updating saved events in the background" : "Searching for events");
@@ -1080,7 +1071,12 @@
       if (state.periodPreset === "custom") { q.set("date_from", state.searchStartDate); q.set("date_to", state.searchEndDate) } else q.set("period", state.periodPreset);
       const queryKey = `details-v2:${q.toString()}`;
       const selectedId = queryKey === state.lastQueryKey ? current()?.id : null;
-      const p = await api.searchEvents(q);
+      const p = await api.searchEvents(q, (done, total) => {
+        if (background || total < 2) return;
+        state.searchProgress = `${done} of ${total} UTC days checked`;
+        const progress = $("view").querySelector?.("[data-progress]");
+        if (progress) progress.textContent = state.searchProgress;
+      });
       const received = p.events;
       state.events = received;
       state.event = Math.max(0, state.events.findIndex(event => event.id === selectedId));
@@ -1211,7 +1207,7 @@
   $("dateDmyButton").onclick = () => { setDateFormat("dmy"); save() }; $("dateMdyButton").onclick = () => { setDateFormat("mdy"); save() }; $("dateIsoButton").onclick = () => { setDateFormat("iso"); save() };
   $("searchStartDate").onchange = updateCustomPeriod; $("searchEndDate").onchange = updateCustomPeriod;
   $("searchStartDateButton").onclick = () => openDatePicker("searchStartDate"); $("searchEndDateButton").onclick = () => openDatePicker("searchEndDate");
-  $("next24hButton").onclick = () => setPeriod("next24h"); $("nextweekButton").onclick = () => setPeriod("nextweek"); $("nextmonthButton").onclick = () => { setPeriod("nextmonth"); showToast("Long searches may be incomplete, narrow filters if necessary.") };
+  $("next24hButton").onclick = () => setPeriod("next24h"); $("nextweekButton").onclick = () => setPeriod("nextweek"); $("nextmonthButton").onclick = () => { setPeriod("nextmonth"); showToast("A 30-day search can take several minutes.") };
   $("utcTimeButton").onclick = () => { state.timeMode = "UTC"; updateTimeButtons(); tick(); render(); save() }; $("localTimeButton").onclick = () => { state.timeMode = "LOCAL"; updateTimeButtons(); tick(); render(); save() };
   $("hour24Button").onclick = () => { state.hourFormat = "24h"; updateHourFormatButtons(); tick(); render(); save() }; $("hour12Button").onclick = () => { state.hourFormat = "12h"; updateHourFormatButtons(); tick(); render(); save() };
   $("settingsForm").onsubmit = e => { e.preventDefault(); if (state.periodPreset === "custom") { updateCustomPeriod(); if (!state.searchStartDate || !state.searchEndDate || state.searchEndDate < state.searchStartDate) { $("dateHelp").textContent = "Choose a valid range with the end date on or after the start date."; return } } if ($("diameterMin").value && $("diameterMax").value && Number($("diameterMin").value) > Number($("diameterMax").value)) { showToast("Minimum diameter cannot exceed maximum diameter."); return } if (!searchCoordinates()) { showToast("Choose an observation location."); return } save(); closeDrawers(); state.view = "events"; refreshEvents() };

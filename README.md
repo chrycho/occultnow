@@ -601,7 +601,7 @@ vários dias. Nos modos direto e proxy, a interface fixa o intervalo no início 
 busca e consulta dias UTC completos em lotes de até dois dias simultâneos.
 Cada dia possui paginação própria. A lista inclui somente instantes a partir
 do início escolhido e anteriores ao fim, sem duplicar a meia-noite. Uma busca
-de 24 horas pode consultar dois dias e uma de 30 dias, até 31. A API Python
+de 24 horas pode consultar dois dias e uma de 30 dias, até 31. O contador indica quantos dias UTC foram consultados. A API Python
 continua aceitando consultas individuais por intervalo.
 
 Cada busca consulta o intervalo completo e substitui a lista anterior quando
@@ -896,9 +896,7 @@ sistemas operacionais.
 - A aba **Your Events** está em desenvolvimento.
 
 - Buscas grandes carregam todos os eventos em memória e renderizam a lista inteira.
-- O atalho **NEXT MONTH** ainda exibe um aviso genérico de que buscas longas podem
-  estar incompletas. Esse aviso não é uma medição da resposta recebida; a paginação
-  atual verifica a contagem antes de aceitar a busca.
+- A busca de 30 dias pode levar vários minutos.
 - Alguns formatadores numéricos convertem `null` em zero, podendo apresentar zero
   onde o Portal não forneceu um valor. O README descreve o comportamento atual;
   essa distinção ainda precisa ser tratada na interface.

@@ -301,6 +301,28 @@
 
 
   <!-- Home: visão geral, próximo evento e sequência da busca atual. -->
+  <template id="searchLoadingTemplate">
+    <div class="loading">
+      <svg class="occultation-loader" viewBox="0 16 240 62" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
+        <defs>
+          <filter id="occultationCurveGlow" x="-15%" y="-25%" width="130%" height="150%"><feGaussianBlur stdDeviation="2" /></filter>
+          <mask id="occultationTrailMask" maskUnits="userSpaceOnUse" x="0" y="0" width="240" height="88"><path class="occultation-curve-mask" pathLength="1" d="M8 28 H72 V68 H168 V28 H232" /></mask>
+        </defs>
+        <line class="occultation-baseline" x1="8" y1="28" x2="232" y2="28" />
+        <path class="occultation-curve-trail" pathLength="1" filter="url(#occultationCurveGlow)" mask="url(#occultationTrailMask)" d="M8 28 H72 V68 H168 V28 H232" />
+        <path class="occultation-curve" pathLength="1" d="M8 28 H72 V68 H168 V28 H232" />
+        <g class="occultation-star">
+          <circle class="occultation-star-halo" r="6" />
+          <circle class="occultation-star-glow" r="3.8" />
+          <circle class="occultation-star-core" r="2.2" />
+        </g>
+      </svg>
+      <b>Finding events</b>
+      <span>Using observation site<br><strong data-site></strong></span>
+      <span data-progress></span>
+    </div>
+  </template>
+
   <template id="searchFailureTemplate">
     <aside class="search-failure" role="alert">
       <div>

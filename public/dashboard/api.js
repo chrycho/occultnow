@@ -112,23 +112,29 @@ function createApi({ mode = "proxy", proxyOrigin = "" }, request = fetch) {
 
   // O Portal pode omitir eventos de dias posteriores em buscas geográficas.
   // Fixe o intervalo uma vez e só entregue a lista após validar todos os dias.
-  async function searchEvents(query) {
+  async function searchEvents(query, onProgress) {
     const { start, end } = searchInterval(query);
     if (!Number.isFinite(start) || !Number.isFinite(end)) throw new Error("Invalid date range");
     const events = [];
     let pages = 0, cached = true;
     const firstDay = Math.floor(start / DAY_MS) * DAY_MS;
+    const total = Math.ceil((end - firstDay) / DAY_MS);
+    let done = 0;
+    onProgress?.(done, total);
     for (let day = firstDay; day < end; day += 2 * DAY_MS) {
       const batch = [day];
       if (day + DAY_MS < end) batch.push(day + DAY_MS);
-      const results = await Promise.all(batch.map(instant => {
+      const results = await Promise.all(batch.map(async instant => {
         const date = new Date(instant).toISOString().slice(0, 10);
         const params = new URLSearchParams(query);
         params.delete("period");
         params.set("timezone", "UTC");
         params.set("date_from", date);
         params.set("date_to", date);
-        return searchDay(params);
+        const result = await searchDay(params);
+        done++;
+        onProgress?.(done, total);
+        return result;
       }));
       for (const [index, result] of results.entries()) {
         const midnight = batch[index];
