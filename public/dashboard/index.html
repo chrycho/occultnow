@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+  <meta name="theme-color" content="#0b0b0b">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>OccultNow</title>
+  <!-- Aplica o tema salvo antes do CSS carregar para evitar uma troca de cor visível. -->
+  <script>
+    try {
+      document.documentElement.dataset.theme = localStorage.getItem("occ-color-theme") || "dark";
+    } catch { }
+  </script>
+  <link rel="stylesheet" href="styles.css?v=125">
+  <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+</head>
+<body>
+  <!-- Estrutura principal: cabeçalho, localização, conteúdo e navegação inferior. -->
+  <main class="app-shell">
+    <header class="statusbar">
+      <h1 id="pageTitle" class="page-title">Overview</h1>
+      <button id="appSettingsButton" class="app-menu-button" aria-label="Menu" title="Menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+    </header>
+
+    <!-- O JavaScript cria dentro desta seção a Home, a lista, os detalhes ou os salvos. -->
+    <section id="view" class="view" aria-live="polite"></section>
+
+    <!-- Página de busca persistente: mantém os filtros ao trocar de aba. -->
+    <section id="searchView" class="view search-view" aria-label="Search filters" hidden>
+
+      <form id="settingsForm">
+        <div class="field">
+          <span>Search period</span>
+          <div class="date-line">
+            <label>
+              <small>Initial date</small>
+              <span class="date-input">
+                <button type="button" id="searchStartDateButton" aria-label="Choose initial date">
+                  <span id="searchStartDateDisplay">—</span>
+                  <i class="material-icons">calendar_today</i>
+                </button>
+                <input id="searchStartDate" type="date" tabindex="-1" aria-hidden="true">
+              </span>
+            </label>
+            <label>
+              <small>End date</small>
+              <span class="date-input">
+                <button type="button" id="searchEndDateButton" aria-label="Choose end date">
+                  <span id="searchEndDateDisplay">—</span>
+                  <i class="material-icons">calendar_today</i>
+                </button>
+                <input id="searchEndDate" type="date" tabindex="-1" aria-hidden="true">
+              </span>
+            </label>
+          </div>
+          <div class="segmented-control segmented-control--three" role="group" aria-label="Search period presets">
+            <button type="button" id="next24hButton" class="active" aria-pressed="true">Next 24h</button>
+            <button type="button" id="nextweekButton" aria-pressed="false">Next week</button>
+            <button type="button" id="nextmonthButton" aria-pressed="false">Next month</button>
+          </div>
+          <small class="field-help" id="dateHelp">From now through the next 24 hours.</small>
+        </div>
+        <div class="field observation-location-field">
+          <span>Observation location</span>
+          <button id="searchLocationButton" type="button" class="search-location-card" aria-label="Choose an observation site" aria-expanded="false" aria-controls="searchLocationPicker">
+            <small class="location-card-label">ACTIVE LOCATION</small>
+            <span class="location-card-main"><i class="material-icons">radio_button_checked</i><b id="searchLocationName">No saved location</b></span>
+            <small id="searchLocationSource">Manual coordinates</small>
+            <strong id="searchLocationCoordinates">—</strong>
+            <small id="searchLocationTimeZone">—</small>
+            <i class="material-icons location-card-chevron">chevron_right</i>
+          </button>
+          <div id="searchLocationPicker" class="search-location-picker" role="group" aria-label="Saved observation sites" hidden></div>
+          <div id="searchLocationEmpty" class="search-location-empty" hidden>
+            <b>No observation location selected</b>
+            <div><button id="chooseLocationButton" type="button">CHOOSE LOCATION</button><button id="searchGpsButton" type="button">USE CURRENT GPS</button></div>
+          </div>
+          <div id="locationChangeNotice" class="location-change-notice" role="status" hidden>Location changed. Search again to update the event list.</div>
+        </div>
+        <label class="field">
+          <span>Search radius</span>
+          <div class="range-line">
+            <input id="radius" type="range" min="10" max="500" step="10" value="100">
+            <output id="radiusOutput">100 km</output>
+          </div>
+        </label>
+        <label class="field">
+          <span>Max G mag</span>
+          <div class="range-line">
+            <input id="magnitude" type="range" min="4" max="18" step="0.5" value="15">
+            <output id="magnitudeOutput">15</output>
+          </div>
+        </label>
+          <label class="field">
+            <span id="uncertaintyLabel">Max uncertainty (km)</span>
+            <input id="uncertainty" type="number" step="10" value="200">
+          </label>
+        </div>
+        <div class="field-row">
+          <label class="field">
+            <span>Magnitude drop</span>
+            <select id="magnitudeDrop">
+              <option value="">Any</option>
+              <option value="1">≥ 1 mag</option>
+              <option value="2">≥ 2 mag</option>
+              <option value="3">≥ 3 mag</option>
+              <option value="4">≥ 4 mag</option>
+              <option value="5">≥ 5 mag</option>
+              <option value="6">≥ 6 mag</option>
+              <option value="7">≥ 7 mag</option>
+              <option value="8">≥ 8 mag</option>
+              <option value="9">≥ 9 mag</option>
+              <option value="10">≥ 10 mag</option>
+              <option value="11">≥ 11 mag</option>
+              <option value="12">≥ 12 mag</option>
+              <option value="13">≥ 13 mag</option>
+              <option value="14">≥ 14 mag</option>
+              <option value="15">≥ 15 mag</option>
+              <option value="16">≥ 16 mag</option>
+              <option value="17">≥ 17 mag</option>
+              <option value="18">≥ 18 mag</option>
+              <option value="19">≥ 19 mag</option>
+              <option value="20">≥ 20 mag</option>
+              <option value="21">≥ 21 mag</option>
+              <option value="22">≥ 22 mag</option>
+              <option value="23">≥ 23 mag</option>
+              <option value="24">≥ 24 mag</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Min event duration (s)</span>
+            <input id="eventDuration" type="number" min="0" step="0.1" placeholder="Any">
+          </label>
+        </div>
+        <div class="field-row">
+          <label class="field">
+            <span>Min diameter (km)</span>
+            <input id="diameterMin" type="number" min="0" step="1" placeholder="Any">
+          </label>
+          <label class="field">
+            <span>Max diameter (km)</span>
+            <input id="diameterMax" type="number" min="0" step="1" placeholder="Any">
+          </label>
+        </div>
+        <label class="toggle"><span class="toggle-copy">
+          <b>Night-side only</b>
+          <small>Recommended for observing</small>
+        </span><span class="switch-control"><input id="nightside" type="checkbox" role="switch" aria-label="Show night-side events only" checked><span class="switch-track"></span></span></label>
+        <button class="primary" type="submit">SEARCH EVENTS</button>
+      </form>
+      <div class="drawer-note">
+        <span>Automatic refresh</span><b id="searchRefreshSummary">Every 1 hour</b>
+      </div>
+    </section>
+
+    <nav class="bottom-nav" aria-label="Display views">
+      <button type="button" data-view="home" class="active" aria-current="page"><span><i class="material-icons" aria-hidden="true">home</i></span><b>Home</b></button>
+      <button type="button" data-view="events"><span><i class="material-icons" aria-hidden="true">list</i></span><b>List</b></button>
+      <button type="button" id="settingsButton" data-view="search" aria-label="Search for occultation events" aria-controls="searchView"><span><i class="material-icons" aria-hidden="true">search</i></span><b>Search</b></button>
+      <button type="button" data-view="saved"><span><i class="material-icons" aria-hidden="true">bookmarks</i></span><b>Your Events</b></button>
+    </nav>
+
+    <div id="eventDetailsOverlay" class="event-details-overlay" hidden>
+      <div id="eventDetailsBackdrop" class="event-details-backdrop" aria-hidden="true"></div>
+      <section id="eventDetailsSheet" class="event-details-sheet" role="dialog" aria-modal="true" aria-label="Event details" tabindex="-1">
+        <header id="eventDetailsSheetHandle" class="event-details-sheet-bar">
+          <span class="event-details-sheet-grip" aria-hidden="true"></span>
+          <button type="button" id="closeEventDetailsButton" aria-label="Close event details">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+        </header>
+        <div id="eventDetailsSheetContent" class="event-details-sheet-content"></div>
+      </section>
+    </div>
+
+    <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
+
+    <!-- Aviso temporário para ações que não precisam recarregar os eventos. -->
+    <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+
+    <!-- Preferências gerais de apresentação. -->
+    <aside id="appSettingsDrawer" class="drawer side-drawer" aria-hidden="true">
+      <div class="preferences-header">
+        <button id="preferencesBackButton" aria-label="Back" hidden><i class="material-icons">arrow_back</i></button>
+        <h2 id="preferencesTitle">Menu</h2>
+        <button type="button" id="closeMenuButton" class="dismiss-button" aria-label="Close menu">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div id="appSettingsContent">
+        <section id="preferencesMain" class="preferences-page active">
+          <label class="preference-toggle"><b>Dark theme</b><span class="switch-control"><input id="darkThemeToggle" type="checkbox" role="switch" aria-label="Use dark theme"><span class="switch-track"></span></span></label>
+          <button type="button" class="preference-link" data-preferences-page="preferencesDate">
+            <b>Date format</b>
+            <span>
+              <small id="dateTimeSummary">UTC · 10 AUG 2026 · 24H</small>
+              <i class="material-icons">chevron_right</i>
+            </span>
+          </button>
+          <button type="button" class="preference-link" data-preferences-page="preferencesUnits">
+            <b>Units</b>
+            <span>
+              <small id="unitsSummary">Metric · km</small>
+              <i class="material-icons">chevron_right</i>
+            </span>
+          </button>
+          <button type="button" class="preference-link" data-preferences-page="preferencesRefresh">
+            <b>Automatic refresh</b>
+            <span>
+              <small id="refreshSummary">Every 1 hour</small>
+              <i class="material-icons">chevron_right</i>
+            </span>
+          </button>
+          <button type="button" class="preference-link" data-preferences-page="preferencesLocations">
+            <b>Locations</b>
+            <span>
+              <small id="locationsSummary">No location saved</small>
+              <i class="material-icons">chevron_right</i>
+            </span>
+          </button>
+        </section>
+        <section id="preferencesDate" class="preferences-page">
+          <div class="field">
+            <span>Time zone</span>
+            <div class="segmented-control" role="group" aria-label="Time zone">
+              <button type="button" id="utcTimeButton" class="active" aria-pressed="true">UTC</button>
+              <button type="button" id="localTimeButton" aria-pressed="false">LT</button>
+            </div>
+            <small class="field-help">Local time uses the time zone saved with the active location.</small>
+          </div>
+          <div class="field">
+            <span>Date order</span>
+            <div class="segmented-control segmented-control--three segmented-control--date-order" role="group" aria-label="Date order">
+              <button type="button" id="dateDmyButton" class="active" aria-pressed="true">dd/mm/yyyy</button>
+              <button type="button" id="dateMdyButton" aria-pressed="false">mm/dd/yyyy</button>
+              <button type="button" id="dateIsoButton" aria-pressed="false">yyyy-mm-dd</button>
+            </div>
+          </div>
+          <div class="field">
+            <span>Hour format</span>
+            <div class="segmented-control" role="group" aria-label="Hour format">
+              <button type="button" id="hour24Button" class="active" aria-pressed="true">24h</button>
+              <button type="button" id="hour12Button" aria-pressed="false">12h</button>
+            </div>
+          </div>
+        </section>
+        <section id="preferencesUnits" class="preferences-page">
+          <div class="field">
+            <span>Unit system</span>
+            <div class="segmented-control" role="group" aria-label="Unit system">
+              <button type="button" id="metricUnitsButton" class="active" aria-pressed="true">Metric · km</button>
+              <button type="button" id="imperialUnitsButton" aria-pressed="false">Imperial · mi</button>
+            </div>
+          </div>
+        </section>
+        <section id="preferencesRefresh" class="preferences-page">
+          <div class="field">
+            <span>Update events automatically</span>
+            <div class="segmented-control segmented-control--grid" role="group" aria-label="Automatic refresh interval">
+              <button type="button" aria-pressed="false" data-refresh-hours="0">Off</button>
+              <button type="button" aria-pressed="false" data-refresh-hours="1">Every 1h</button>
+              <button type="button" aria-pressed="false" data-refresh-hours="3">Every 3h</button>
+              <button type="button" aria-pressed="false" data-refresh-hours="6">Every 6h</button>
+              <button type="button" aria-pressed="false" data-refresh-hours="12">Every 12h</button>
+              <button type="button" aria-pressed="false" data-refresh-hours="24">Every 24h</button>
+            </div>
+            <small class="field-help">Saved events remain available when automatic updates are off.</small>
+          </div>
+        </section>
+        <section id="preferencesLocations" class="preferences-page">
+          <div id="locationsList" class="locations-list" role="group" aria-label="Observation sites"></div>
+          <button id="addLocationButton" type="button" class="location-add-button"><i class="material-icons">add</i>ADD LOCATION</button>
+          <small class="field-help">Select the circle to use a site. Tap its name to edit.</small>
+        </section>
+        <section id="preferencesLocationEditor" class="preferences-page">
+          <form id="locationEditorForm" class="location-editor-form">
+            <label class="autolocation-toggle"><b>Use autolocation</b><span class="switch-control"><input id="useAutolocation" type="checkbox" role="switch" aria-describedby="gpsStatus"><span class="switch-track"></span></span></label>
+            <label class="site-setting-row"><span>Site name</span><span class="site-setting-value"><input id="locationName" type="text" maxlength="50" placeholder="Name your site" required></span><span class="site-setting-chevron" aria-hidden="true"></span></label>
+            <label class="site-setting-row"><span>Latitude</span><span class="site-setting-value"><input id="locationLatitude" type="number" min="-90" max="90" step="any" placeholder="Set latitude" required></span><span class="site-setting-chevron" aria-hidden="true"></span></label>
+            <label class="site-setting-row"><span>Longitude</span><span class="site-setting-value"><input id="locationLongitude" type="number" min="-180" max="180" step="any" placeholder="Set longitude" required></span><span class="site-setting-chevron" aria-hidden="true"></span></label>
+            <label class="site-setting-row"><span>Altitude</span><span class="site-setting-value"><input id="locationAltitude" type="number" step="any" placeholder="Optional"><small>m</small></span><span class="site-setting-chevron" aria-hidden="true"></span></label>
+            <label class="site-setting-row"><span>UTC offset</span><span class="site-setting-value"><select id="locationTimeZone" required aria-describedby="locationOffsetHelp"></select></span><span class="site-setting-chevron" aria-hidden="true"></span></label>
+            <small id="gpsStatus" class="field-help" role="status" aria-live="polite">Enter coordinates or turn on autolocation to capture your current position.</small>
+            <small id="locationOffsetHelp" class="field-help">Auto uses the device time zone. Choose a fixed UTC offset for another site.</small>
+            <button id="saveLocationButton" class="primary" type="submit">SAVE LOCATION</button>
+            <button id="deleteLocationButton" type="button" class="location-delete-button">DELETE LOCATION</button>
+          </form>
+        </section>
+      </div>
+    </aside>
+
+
+  </main>
+
+
+
+  <!-- Home: visão geral, próximo evento e sequência da busca atual. -->
+  <template id="searchFailureTemplate">
+    <aside class="search-failure" role="alert">
+      <div>
+        <b>Search failed</b>
+        <p data-search-error></p>
+        <small data-search-kept></small>
+      </div>
+      <button type="button">Retry</button>
+    </aside>
+  </template>
+
+  <template id="homeTemplate">
+    <div class="home-view">
+      <header class="home-overview">
+        <span class="home-search-status" data-home-search-status role="status" aria-live="polite">No search yet</span>
+        <span class="home-total"><b data-field="total"></b> upcoming</span>
+      </header>
+
+      <article class="home-feature" data-home-feature>
+        <div class="home-feature-top">
+        <div class="home-feature-heading">
+          <span class="home-event-badge" data-home-badge>NEXT EVENT</span>
+          <h2 data-field="name"></h2>
+          <p data-field="classification"></p>
+        </div>
+        <div class="home-schedule">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 3v4m8-4v4M4 11h16m-11 4h2m2 0h2"/></svg>
+          <div><span data-field="date"></span><b data-field="time"></b><small>Geocentric time</small></div>
+        </div>
+        </div>
+        <div class="home-countdown" data-home-countdown aria-live="off">
+          <span class="home-countdown-label">Starts in</span>
+          <div class="home-timer" data-home-timer>
+            <span class="home-timer-unit" data-home-days hidden><b data-countdown="days"></b><small>Days</small></span>
+            <span class="home-timer-unit"><b data-countdown="hours"></b><small>Hours</small></span>
+            <span class="home-timer-unit"><b data-countdown="minutes"></b><small>Min</small></span>
+            <span class="home-timer-unit"><b data-countdown="seconds"></b><small>Sec</small></span>
+          </div>
+        </div>
+        <p class="home-past-notice" data-home-past hidden>This event has passed.</p>
+        <section class="home-metrics" data-home-metrics aria-label="Prediction at a glance">
+          <div class="home-metric"><span>Star magnitude</span><b data-field="starMagnitude"></b><small>Gaia G</small></div>
+          <div class="home-metric"><span>Max. duration</span><b data-field="duration"></b><small>Central occultation</small></div>
+        </section>
+        <div class="home-feature-footer">
+          <span class="home-site">Site <span aria-hidden="true">·</span> <b data-field="site"></b></span>
+          <span class="home-details-link">Details <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span>
+        </div>
+        <button type="button" id="homeNextEvent" class="home-feature-hit" aria-label="View event details"></button>
+      </article>
+
+      <section class="home-upcoming" data-home-upcoming aria-labelledby="homeUpcomingHeading">
+        <header class="home-upcoming-head"><div><h2 id="homeUpcomingHeading">Next events</h2><p data-field="following"></p></div><button type="button" id="homeViewAll">View list <span aria-hidden="true">↗</span></button></header>
+        <div class="home-upcoming-list" data-home-upcoming-list></div>
+        <div class="home-following-empty" data-home-following-empty hidden>
+          <span class="home-empty-symbol" aria-hidden="true">✦</span>
+          <div><b>No more upcoming events</b><p>Try a wider search period to plan ahead.</p></div>
+          <button type="button" data-home-search aria-label="Adjust search period">Adjust search <span aria-hidden="true">↗</span></button>
+        </div>
+      </section>
+
+      <section class="home-empty" data-home-empty hidden>
+        <span class="home-empty-symbol" aria-hidden="true">✦</span>
+        <h2>Find your next occultation</h2>
+        <p>Choose an observation site and a search period to start planning.</p>
+        <button type="button" data-home-search>Search events <span aria-hidden="true">↗</span></button>
+      </section>
+    </div>
+  </template>
+
+  <template id="homeUpcomingEventTemplate">
+    <button type="button" class="home-upcoming-event">
+      <span class="home-upcoming-marker" aria-hidden="true">✦</span>
+      <span class="home-upcoming-copy"><b data-field="name"></b><small data-field="instant"></small></span>
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 5 7 7-7 7"/></svg>
+    </button>
+  </template>
+
+  <!-- Details: a estrutura fica aqui; o JavaScript preenche dados e liga ações. -->
+  <template id="eventDetailsTemplate">
+    <div class="details-view">
+      <article class="details-card">
+        <header class="details-head">
+
+          <div class="details-heading-row">
+            <div class="details-heading-identity">
+              <span class="eyebrow" data-details-count></span>
+              <h1 data-details-name></h1>
+              <p data-details-classification></p>
+            </div>
+          <div class="details-site" data-details-site>
+            <small>Site</small><span aria-hidden="true">·</span><b data-details-site-name></b>
+          </div>
+            <div class="details-header-probability" data-details-probability hidden>
+              <strong data-details-probability-value>—</strong>
+              <span>Occultation probability</span>
+            </div>
+          </div>
+          <div class="details-mode segmented-control" role="group" aria-label="Circumstances reference">
+            <button type="button" id="detailsLocalButton" aria-pressed="true" aria-controls="detailsContent">Local</button>
+            <button type="button" id="detailsGeocentricButton" aria-pressed="false" aria-controls="detailsContent">Geocentric</button>
+          </div>
+          <div class="details-instant home-schedule">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 3v4m8-4v4M4 11h16m-11 4h2m2 0h2"/></svg>
+            <div>
+              <span data-details-date></span>
+              <b data-details-time></b>
+              <small data-details-instant-label>Local mid-time</small>
+            </div>
+          </div>
+        </header>
+        <div id="detailsContent" aria-busy="false"></div>
+      </article>
+      <a class="linea-event-link" data-details-link target="_blank" rel="noopener noreferrer">
+        OPEN ON SOLAR SYSTEM PORTAL <span aria-hidden="true">↗</span>
+      </a>
+      <span class="linea-event-link disabled" data-details-link-unavailable aria-disabled="true" hidden>SOLAR SYSTEM PORTAL LINK UNAVAILABLE</span>
+    </div>
+  </template>
+
+  <template id="localDetailsTemplate">
+    <div class="details-local-content">
+      <section class="circumstances-list">
+        <div class="circumstance" data-local-geometry><span>Predicted duration</span><b data-field="duration"></b></div>
+        <div class="circumstance" data-local-geometry><span>Distance from center (<span class="lowercase">ρ</span>)</span><b data-field="distance"></b></div>
+        <div class="circumstance" data-local-geometry><span>Distance from center in <span class="lowercase">σ</span> (Δ<span class="lowercase">d</span>)</span><b data-field="deltaSigma"></b></div>
+        <div class="circumstance"><span>Star elevation</span><b data-field="starElevation"></b></div>
+        <div class="circumstance"><span>Azimuth</span><b data-field="azimuth"></b></div>
+        <div class="circumstance"><span>Sun elevation (<span data-sun-phase="daylight">day</span><span data-sun-phase="twilight" hidden>twilight</span><span data-sun-phase="night" hidden>night</span>)</span><b data-field="sunElevation"></b></div>
+        <div class="circumstance"><span>Moon elevation</span><b data-field="moonElevation"></b></div>
+      </section>
+    </div>
+  </template>
+
+  <template id="geocentricDetailsTemplate">
+    <section class="circumstances-list">
+      <div class="circumstance"><span>Star position (ICRF)</span><b><span class="sky-coordinate" data-field="starRA"></span><span class="sky-coordinate" data-field="starDec"></span></b></div>
+      <div class="circumstance"><span>Closest approach (C/A)</span><b data-field="closestApproach"></b></div>
+      <div class="circumstance"><span>Position angle</span><b data-field="positionAngle"></b></div>
+      <div class="circumstance"><span>Velocity</span><b data-field="velocity"></b></div>
+      <div class="circumstance"><span>Geocentric distance</span><b data-field="geocentricDistance"></b></div>
+      <div class="circumstance"><span>Star magnitude (Gaia)</span><b data-field="starMagnitude"></b></div>
+      <div class="circumstance"><span>Magnitude drop</span><b data-field="magnitudeDrop"></b></div>
+      <div class="circumstance"><span>Uncertainty in time (1<span class="lowercase">σ</span>)</span><b data-field="timeUncertainty"></b></div>
+      <div class="circumstance"><span>Uncertainty in C/A (1<span class="lowercase">σ</span>)</span><b data-field="closestApproachUncertainty"></b></div>
+      <div class="circumstance"><span>Moon separation</span><b data-field="moonSeparation"></b></div>
+      <div class="circumstance"><span>Moon illuminated fraction</span><b data-field="moonFraction"></b></div>
+      <div class="circumstance"><span>Sun elongation</span><b data-field="sunElongation"></b></div>
+      <div class="circumstance"><span>Creation date</span><b data-field="creationDate"></b></div>
+      <div class="circumstance"><span>Ephemeris source</span><b data-field="ephemeris"></b></div>
+    </section>
+  </template>
+
+  <template id="detailsNoticeTemplate">
+    <div class="details-notice" role="status">
+      <p data-details-message></p>
+      <button type="button" id="retryDetailsButton">TRY AGAIN</button>
+    </div>
+  </template>
+
+  <template id="detailsChooseLocationTemplate">
+    <button type="button" id="detailsChooseLocation" class="details-location-button">CHOOSE LOCATION</button>
+  </template>
+
+  <script src="app.js?v=126"></script>
+</body>
+</html>

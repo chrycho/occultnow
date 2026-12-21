@@ -1,0 +1,131 @@
+{
+  "sourceCommit": "2cc13a21946d4e44753cc9f04b3624d4cb67b566",
+  "cases": [
+    {
+      "site": {
+        "name": "center",
+        "latitude": 19.673004859466385,
+        "longitude": 75.4484711685946
+      },
+      "circumstances": {
+        "dtimeDays": -7.737957054735388e-06,
+        "distanceKm": 0,
+        "durationSec": 11,
+        "penumbraDurationSec": null,
+        "starElevationDeg": 57.1,
+        "sunElevationDeg": -36.1,
+        "moonElevationDeg": 46.7,
+        "azimuthDeg": 87.6,
+        "probabilityPercent": 84.2,
+        "penumbraProbabilityPercent": null,
+        "twilight": "night",
+        "starAboveHorizon": true,
+        "midTimeMs": 1782940675331.4404,
+        "sigmaKm": 58.40054257932094,
+        "deltaSigma": 0
+      }
+    },
+    {
+      "site": {
+        "name": "nearby",
+        "latitude": 19.873004859466384,
+        "longitude": 75.54847116859459
+      },
+      "circumstances": {
+        "dtimeDays": -2.4529098154611953e-05,
+        "distanceKm": 11.111424424416148,
+        "durationSec": 11,
+        "penumbraDurationSec": null,
+        "starElevationDeg": 57.2,
+        "sunElevationDeg": -35.9,
+        "moonElevationDeg": 46.5,
+        "azimuthDeg": 87.9,
+        "probabilityPercent": 83.5,
+        "penumbraProbabilityPercent": null,
+        "twilight": "night",
+        "starAboveHorizon": true,
+        "midTimeMs": 1782940673880.686,
+        "sigmaKm": 58.40054257932094,
+        "deltaSigma": 0.190262349178081
+      }
+    },
+    {
+      "site": {
+        "name": "far",
+        "latitude": -25.09,
+        "longitude": -50.19
+      },
+      "circumstances": {
+        "dtimeDays": 0.0009327654314775738,
+        "distanceKm": -9832.556526866121,
+        "durationSec": null,
+        "penumbraDurationSec": null,
+        "starElevationDeg": -70,
+        "sunElevationDeg": -8.3,
+        "moonElevationDeg": -10.5,
+        "azimuthDeg": 107.6,
+        "probabilityPercent": 0,
+        "penumbraProbabilityPercent": null,
+        "twilight": "twilight",
+        "starAboveHorizon": false,
+        "midTimeMs": 1782940756590.9333,
+        "sigmaKm": 58.40054257932094,
+        "deltaSigma": 168.36412972552986
+      }
+    },
+    {
+      "site": {
+        "name": "limb",
+        "latitude": 60,
+        "longitude": 45
+      },
+      "circumstances": {
+        "dtimeDays": -0.00337267521649241,
+        "distanceKm": -205.2696236847756,
+        "durationSec": null,
+        "penumbraDurationSec": null,
+        "starElevationDeg": 27,
+        "sunElevationDeg": -7.2,
+        "moonElevationDeg": 6.1,
+        "azimuthDeg": 101.6,
+        "probabilityPercent": 1.8,
+        "penumbraProbabilityPercent": null,
+        "twilight": "twilight",
+        "starAboveHorizon": true,
+        "midTimeMs": 1782940384600.8613,
+        "sigmaKm": 58.40054257932094,
+        "deltaSigma": 3.5148581608805047
+      }
+    },
+    {
+      "site": {
+        "name": "offsets-and-diameter-errors",
+        "latitude": 19.673004859466385,
+        "longitude": 75.4484711685946
+      },
+      "circumstances": {
+        "dtimeDays": -7.735568178081142e-06,
+        "distanceKm": 0,
+        "durationSec": 11,
+        "penumbraDurationSec": null,
+        "starElevationDeg": 57.1,
+        "sunElevationDeg": -36.1,
+        "moonElevationDeg": 46.7,
+        "azimuthDeg": 87.6,
+        "probabilityPercent": 83.9,
+        "penumbraProbabilityPercent": null,
+        "twilight": "night",
+        "starAboveHorizon": true,
+        "midTimeMs": 1782940675484.7942,
+        "sigmaKm": 58.880161120355964,
+        "deltaSigma": 0
+      },
+      "eventOverrides": {
+        "off_ra": 12,
+        "off_dec": -8,
+        "diameter_err_min": -10,
+        "diameter_err_max": 20
+      }
+    }
+  ]
+}

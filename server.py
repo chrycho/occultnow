@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Local server and LIneA proxy for the phone display."""
+from __future__ import annotations
+import argparse,json,math,mimetypes,re,socket,threading,time,urllib.error,urllib.parse,urllib.request,webbrowser
+from datetime import datetime,time as daytime,timedelta,timezone
+from http import HTTPStatus
+from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+ROOT=Path(__file__).resolve().parent
+STATIC_DIR=ROOT/"public"/"dashboard"
+API_URL="https://solarsystem.linea.org.br/api/occultations/"
+CACHE_SECONDS=10*60
+
+# Cache compartilhado entre as threads para reduzir chamadas às APIs externas.
+_cache:dict[str,tuple[float,dict[str,Any]]]={}
+_lock=threading.Lock()
+
+# Lê um número da query string e o limita ao intervalo permitido.
+def bounded(q,key,default,low,high):
+    try:value=float(q.get(key,[str(default)])[0])
+    except (TypeError,ValueError):value=default
+    return min(high,max(low,value))
+
+# Retorna um filtro numérico opcional; campos vazios não são enviados à API.
+def optional_bounded(q,key,low,high):
+    raw=q.get(key,[""])[0].strip()
+    if not raw:return None
+    try:value=float(raw)
+    except (TypeError,ValueError):raise ValueError(f"{key} must be numeric")
+    if not low<=value<=high:raise ValueError(f"{key} must be between {low} and {high}")
+    return f"{value:g}"
+
+# Coordenadas não recebem valores padrão: devem ser informadas pelo usuário.
+def required_coordinate(q,key,low,high):
+    raw=q.get(key,[""])[0].strip()
+    if not raw:raise ValueError(f"{key} is required")
+    try:value=float(raw)
+    except (TypeError,ValueError):raise ValueError(f"{key} must be numeric")
+    if not low<=value<=high:raise ValueError(f"{key} must be between {low} and {high}")
+    return value
+
+# Mantém somente os campos da API que podem ser úteis para a interface.
+def compact(e):
+    keys=("id","name","date_time","g_star","magnitude_drop","event_duration","closest_approach","position_angle","velocity","delta","instant_uncertainty","closest_approach_uncertainty","closest_approach_uncertainty_km","moon_separation","moon_illuminated_fraction","sun_elongation","created_at","ephemeris_version","bsp_source","bsp_planetary","diameter","base_dynclass","dynclass","ra_star_candidate","dec_star_candidate","ra_star_with_pm","dec_star_with_pm")
+    return {k:e.get(k) for k in keys}
+
+# Converte os filtros recebidos do navegador nos parâmetros esperados pelo Portal.
+def observation_timezone(name):
+    match=re.fullmatch(r"UTC([+-])(\d{2}):(\d{2})",name)
+    if match:
+        sign,hours,minutes=match.groups()
+        offset=(int(hours)*60+int(minutes))*(1 if sign=="+" else -1)
+        if int(minutes)<60 and -720<=offset<=840:
+            return timezone(timedelta(minutes=offset))
+        raise ValueError("UTC offset must be between UTC-12:00 and UTC+14:00")
+    try:return ZoneInfo(name)
+    except (KeyError,ValueError) as exc:
+        raise ValueError("timezone must be a valid IANA identifier or UTC offset (UTC+HH:MM or UTC-HH:MM)") from exc
+
+def event_url(q):
+    period=q.get("period",[""])[0].strip()
+    durations={"next24h":timedelta(hours=24),"nextweek":timedelta(days=7),"nextmonth":timedelta(days=30)}
+    if period in durations:
+        start=datetime.now(timezone.utc)
+        end=start+durations[period]
+    elif q.get("date_from") or q.get("date_to"):
+        date_from=q.get("date_from",[""])[0].strip()
+        date_to=q.get("date_to",[""])[0].strip()
+        if not date_from or not date_to:raise ValueError("date_from and date_to must be provided together")
+        try:start_day=datetime.strptime(date_from,"%Y-%m-%d").date();end_day=datetime.strptime(date_to,"%Y-%m-%d").date()
+        except ValueError as exc:raise ValueError("dates must use YYYY-MM-DD") from exc
+        if end_day<start_day:raise ValueError("date_to must be on or after date_from")
+        timezone_name=q.get("timezone",["UTC"])[0]
+        local_timezone=observation_timezone(timezone_name)
+        start=datetime.combine(start_day,daytime.min,tzinfo=local_timezone)
+        end=datetime.combine(end_day+timedelta(days=1),daytime.min,tzinfo=local_timezone)
+    else:
+        start=datetime.now(timezone.utc)
+        end=start+timedelta(hours=24)
+    # Em atualizações incrementais, começa logo após o evento mais recente já salvo.
+    after=q.get("after",[""])[0].strip()
+    if after:
+        try:incremental_start=datetime.fromisoformat(after.replace("Z","+00:00"))
+        except ValueError as exc:raise ValueError("after must be a valid ISO date and time") from exc
+        if incremental_start.tzinfo is None:raise ValueError("after must include a time zone")
+        incremental_start=incremental_start.astimezone(timezone.utc)
+        if incremental_start>start:start=incremental_start
+    params={"date_time_after":start.astimezone(timezone.utc).isoformat().replace("+00:00","Z"),"date_time_before":end.astimezone(timezone.utc).isoformat().replace("+00:00","Z"),"latitude":f'{required_coordinate(q,"latitude",-90,90):.6f}',"longitude":f'{required_coordinate(q,"longitude",-180,180):.6f}',"location_radius":f'{bounded(q,"radius",100,1,2000):g}',"magnitude_max":f'{bounded(q,"magnitude",15,-10,30):g}',"closest_approach_uncertainty_km_max":f'{bounded(q,"uncertainty",200,0,100000):g}',"nightside":str(q.get("nightside",["true"])[0].lower() in {"1","true","yes","on"}).lower(),"ordering":"date_time","pageSize":str(int(bounded(q,"limit",50,1,100)))}
+    optional_filters={"magnitude_drop_min":optional_bounded(q,"magnitude_drop",1,24),"event_duration_min":optional_bounded(q,"event_duration",0,100000),"diameter_min":optional_bounded(q,"diameter_min",0,1000000),"diameter_max":optional_bounded(q,"diameter_max",0,1000000)}
+    params.update({key:value for key,value in optional_filters.items() if value is not None})
+    return f"{API_URL}?{urllib.parse.urlencode(params)}"
+
+# Faz uma requisição HTTP externa esperando uma resposta JSON.
+def get_json(url,timeout=45):
+    req=urllib.request.Request(url,headers={"Accept":"application/json","User-Agent":"Occultation-Phone-Display/2.0"})
+    with urllib.request.urlopen(req,timeout=timeout) as response:return json.load(response)
+
+class PaginationError(Exception):
+    """A resposta remota não permite garantir que a busca esteja completa."""
+
+class EventDetailsError(Exception):
+    """O serviço remoto não retornou dados válidos para os detalhes do evento."""
+
+def get_event_details(url):
+    payload=get_json(url)
+    if not isinstance(payload,dict) or not payload.get("id") or not payload.get("date_time"):
+        raise EventDetailsError("Remote service returned invalid event details")
+    if str(payload["id"])!=urllib.parse.urlsplit(url).path.rstrip("/").rsplit("/",1)[-1]:
+        raise EventDetailsError("Remote service returned a different event")
+    extra=("ra_star_deg","dec_star_deg","ra","dec","vel","geocentric_distance","ca","pa","pmra","pmdec","off_ra","off_dec","predict_step","diameter_err_min","diameter_err_max")
+    return {**compact(payload),**{key:payload.get(key) for key in extra}}
+
+def get_event_paths(url):
+    payload=get_json(url)
+    if not isinstance(payload,dict):raise EventDetailsError("Remote service returned an invalid shadow path")
+    lat=payload.get("central_path_latitude");lon=payload.get("central_path_longitude")
+    if not isinstance(lat,list) or not isinstance(lon,list) or len(lat)!=len(lon) or len(lat)<2:
+        raise EventDetailsError("Remote service returned an invalid shadow path")
+    for latitude,longitude in zip(lat,lon):
+        try:
+            if isinstance(latitude,bool) or isinstance(longitude,bool):raise ValueError
+            a,b=float(latitude),float(longitude)
+            if not math.isfinite(a) or not math.isfinite(b) or not -90<=a<=90:raise ValueError
+        except (TypeError,ValueError,OverflowError) as exc:
+            raise EventDetailsError("Remote shadow path contains invalid coordinates") from exc
+    keys=("datetime","diameter","central_path_latitude","central_path_longitude","warning")
+    return {key:payload.get(key) for key in keys}
+
+def get_all_events(url):
+    """Segue `next` usando `page`, mantendo os mesmos filtros em todas as páginas."""
+    parsed=urllib.parse.urlsplit(url)
+    params=urllib.parse.parse_qs(parsed.query)
+    params.pop("page",None)
+    page=1
+    visited=set()
+    events=[]
+    count=None
+    received=0
+    while True:
+        if page in visited:raise PaginationError("Remote pagination repeated a page; please retry the search")
+        visited.add(page)
+        params["page"]=[str(page)]
+        page_url=urllib.parse.urlunsplit(parsed._replace(query=urllib.parse.urlencode(params,doseq=True)))
+        payload=get_json(page_url)
+        if isinstance(payload,list):
+            rows=payload
+            next_page=None
+        elif isinstance(payload,dict):
+            rows=payload.get("results",payload.get("data"))
+            next_page=payload.get("next")
+            if "pageParam" in payload and payload["pageParam"]!=page:
+                raise PaginationError("Remote service returned the wrong page; please retry the search")
+            remote_count=payload.get("count")
+            if remote_count is not None:
+                if type(remote_count) is not int or remote_count<0:
+                    raise PaginationError("Remote service returned an invalid result count")
+                if count is not None and count!=remote_count:
+                    raise PaginationError("Remote results changed during pagination; please retry the search")
+                count=remote_count
+        else:
+            raise PaginationError("Remote service returned an invalid event response")
+        if not isinstance(rows,list) or any(not isinstance(row,dict) for row in rows):
+            raise PaginationError("Remote service returned invalid event rows")
+        received+=len(rows)
+        events.extend(compact(row) for row in rows)
+        if next_page is None:
+            if count is not None and received!=count:
+                raise PaginationError("Remote pagination ended before all results were received; please retry the search")
+            return {"events":events,"count":received,"pages":len(visited)}
+        if type(next_page) is not int or next_page<=page or not rows:
+            raise PaginationError("Remote service returned invalid pagination; please retry the search")
+        if count is not None and received>=count:
+            raise PaginationError("Remote pagination exceeds the result count; please retry the search")
+        page=next_page
+
+# Reutiliza respostas recentes durante CACHE_SECONDS.
+def cached(url,loader):
+    now=time.time()
+    with _lock:
+        found=_cache.get(url)
+        if found and now-found[0]<CACHE_SECONDS:return found[1],True
+    value=loader(url)
+    with _lock:_cache[url]=(now,value)
+    return value,False
+
+class Handler(SimpleHTTPRequestHandler):
+    # Também serve os arquivos estáticos da pasta do dashboard.
+    server_version="OccDisplay/2.0"
+    def __init__(self,*a,**kw):super().__init__(*a,directory=str(STATIC_DIR),**kw)
+    def send_json(self,p,status=HTTPStatus.OK):
+        body=json.dumps(p,ensure_ascii=False).encode();self.send_response(status);self.send_header("Content-Type","application/json; charset=utf-8");self.send_header("Content-Length",str(len(body)));self.send_header("Cache-Control","no-store");self.end_headers();self.wfile.write(body)
+    def do_GET(self):
+        parsed=urllib.parse.urlparse(self.path)
+        try:
+            # Endpoints locais consumidos pelo dashboard.
+            if parsed.path=="/api/health":self.send_json({"ok":True});return
+            if parsed.path=="/api/events":
+                url=event_url(urllib.parse.parse_qs(parsed.query));p,was_cached=cached(url,get_all_events);self.send_json({**p,"cached":was_cached,"source":"LIneA Solar System Portal"});return
+            detail_match=re.fullmatch(r"/api/events/([^/]+)(/paths)?",parsed.path)
+            if detail_match:
+                identifier=urllib.parse.unquote(detail_match[1])
+                if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",identifier):raise ValueError("Invalid event identifier")
+                is_path=bool(detail_match[2])
+                url=f"{API_URL}{identifier}/"+("get_occultation_paths/" if is_path else "")
+                payload,was_cached=cached(url,get_event_paths if is_path else get_event_details)
+                self.send_json({"paths" if is_path else "event":payload,"cached":was_cached,"source":"LIneA Solar System Portal"});return
+            if parsed.path=="/":self.path="/index.html"
+            super().do_GET()
+        except ValueError as exc:self.send_json({"error":str(exc)},HTTPStatus.BAD_REQUEST)
+        except PaginationError as exc:self.send_json({"error":str(exc)},HTTPStatus.BAD_GATEWAY)
+        except EventDetailsError as exc:self.send_json({"error":str(exc)},HTTPStatus.BAD_GATEWAY)
+        except urllib.error.HTTPError as exc:self.send_json({"error":f"Remote service returned HTTP {exc.code}"},HTTPStatus.BAD_GATEWAY)
+        except urllib.error.URLError as exc:self.send_json({"error":f"Could not reach remote service: {exc.reason}"},HTTPStatus.BAD_GATEWAY)
+        except (TimeoutError,socket.timeout):self.send_json({"error":"Remote service timed out"},HTTPStatus.GATEWAY_TIMEOUT)
+        except Exception as exc:self.send_json({"error":f"Unexpected server error: {exc}"},HTTPStatus.INTERNAL_SERVER_ERROR)
+    def end_headers(self):self.send_header("Referrer-Policy","no-referrer");self.send_header("X-Frame-Options","SAMEORIGIN");self.send_header("Cache-Control","no-store, no-cache, must-revalidate, max-age=0");self.send_header("Pragma","no-cache");self.send_header("Expires","0");super().end_headers()
+
+def main():
+    # Argumentos permitem escolher a interface de rede e a porta sem editar o código.
+    p=argparse.ArgumentParser(description="Run the phone occultation display");p.add_argument("--host",default="0.0.0.0");p.add_argument("--port",type=int,default=8000);p.add_argument("--no-browser",action="store_true");a=p.parse_args();mimetypes.add_type("text/javascript",".js");server=ThreadingHTTPServer((a.host,a.port),Handler)
+
+    # Descobre o IP da rede local para mostrar o endereço que será aberto no telefone.
+    probe=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+    try:probe.connect(("8.8.8.8",80));local_ip=probe.getsockname()[0]
+    except OSError:local_ip=socket.gethostbyname(socket.gethostname())
+    finally:probe.close()
+    url=f"http://{local_ip}:{a.port}";print(f"\nOccultation Display is running\nPhone: {url}\nComputer: http://127.0.0.1:{a.port}\nPress Ctrl+C to stop.\n");
+    if not a.no_browser:threading.Timer(.5,lambda:webbrowser.open(f"http://127.0.0.1:{a.port}")).start()
+    try:server.serve_forever()
+    except KeyboardInterrupt:pass
+    finally:server.server_close()
+if __name__=="__main__":main()

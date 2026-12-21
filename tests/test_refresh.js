@@ -1,0 +1,87 @@
+// Run with: gjs tests/test_refresh.js (GJS 1.72+).
+// Exercises the actual refresh function with a simulated DOM and HTTP transport.
+const GLib = imports.gi.GLib;
+const ByteArray = imports.byteArray;
+const Mainloop = imports.mainloop;
+const source = ByteArray.toString(GLib.file_get_contents('public/dashboard/app.js')[1]);
+const start = source.indexOf('  async function refreshEvents(');
+const end = source.indexOf('  // Mantém a tela ligada', start);
+const refreshSource = source.slice(start, end).trim();
+
+function assert(condition, message) {
+    if (!condition) throw new Error(message);
+}
+
+// GJS has no browser URLSearchParams; only the operations used by refreshEvents.
+class SearchParams {
+    constructor(values) { this.values = {...values}; }
+    set(key, value) { this.values[key] = value; }
+    toString() {
+        return Object.entries(this.values).map(([key, value]) =>
+            `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join('&');
+    }
+}
+
+async function run() {
+    let response = {ok: true, json: async () => ({events: [{id: 'a'}, {id: 'b'}]})};
+    const requests = [];
+    const state = {
+        events: [{id: 'old-partial-result'}], event: 0, lastQueryKey: 'details-v1:old',
+        timeZone: 'America/Sao_Paulo', periodPreset: 'custom',
+        searchStartDate: '2027-06-15', searchEndDate: '2027-06-15',
+    };
+    const context = {
+        state, URLSearchParams: SearchParams,
+        searchCoordinates: () => ({latitude: -23, longitude: -46}),
+        $: () => ({value: '', checked: true}), toKm: value => value,
+        current: () => state.events[state.event],
+        fetch: async (url) => { requests.push(url); return response; },
+        demoEvents: [{id: 'demo-1'}],
+        setStatus() {}, setConnection() {}, showToast() {}, saveSnapshot() {},
+        save() {}, updateSearchLocationUI() {}, render() {},
+        console: {warn() {}},
+    };
+    const refresh = new Function('context', `with (context) { return (${refreshSource}); }`)(context);
+
+    await refresh();
+    assert(state.events.length === 2 && state.events[0].id === 'a', 'Replaces an old partial snapshot');
+    assert(!requests[0].includes('after='), 'Searches the full interval');
+    assert(requests[0].includes('date_from=2027-06-15'), 'Keeps distant date filters');
+
+    state.event = 1;
+    response = {ok: true, json: async () => ({events: [{id: 'new'}, {id: 'b'}, {id: 'revised'}]})};
+    await refresh(true);
+    assert(state.events.length === 3 && state.events[0].id === 'new', 'Refresh replaces results, including earlier additions');
+    assert(context.current().id === 'b', 'Preserves the selected event when still present');
+    assert(!requests[1].includes('after='), 'Repeated searches do not use a timestamp cursor');
+
+    const saved = state.events;
+    response = {ok: false, json: async () => ({error: 'Page 2 failed'})};
+    await refresh();
+    assert(state.events === saved && state.dataStatus === 'saved', 'A failed page keeps the previous results');
+    assert(state.searchStatus === 'failed' && state.searchError === 'Page 2 failed', 'Keeps the actual server error for the failure notice');
+
+    const savedSync = state.lastSync;
+    response = {ok: true, json: async () => ({results: []})};
+    await refresh();
+    assert(state.events === saved && state.lastSync === savedSync, 'Malformed response does not erase valid results or search time');
+    assert(state.searchStatus === 'failed' && state.searchError.includes('Invalid event response'), 'Malformed response is an error, not an empty search');
+
+    response = {ok: true, json: async () => ({events: []})};
+    await refresh();
+    assert(state.events.length === 0 && state.dataStatus === 'live', 'Zero real matches do not become demo events');
+    assert(state.loading === false, 'Loading completes');
+    assert(state.searchStatus === 'ready' && state.searchError === '', 'A successful retry clears the error');
+
+    response = {ok: false, json: async () => ({error: 'Remote service timed out'})};
+    await refresh();
+    assert(state.dataStatus === 'demo' && state.searchError === 'Remote service timed out', 'Initial failure identifies demonstration events and keeps timeout reason');
+    await refresh();
+    assert(state.dataStatus === 'demo', 'Repeated failures do not relabel demonstration events as real saved results');
+    print('PASS: refresh replacement, future dates, selection, failure preservation, and empty results');
+}
+
+let failed = false;
+run().catch(error => { failed = true; printerr(error.stack); }).finally(() => Mainloop.quit('tests'));
+Mainloop.run('tests');
+if (failed) imports.system.exit(1);
