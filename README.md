@@ -17,7 +17,7 @@ With a mobile-friendly interface, OccultNow provides quick access to upcoming ev
 - Check the occultation probability for your observing site.
 - Access the original prediction on the Solar System Portal.
 - Customize time formats, units and appearance.
-- Automatically update predictions.
+- Refresh predictions on demand.
 - Access previously loaded predictions offline.
 
 ## Getting started
@@ -248,7 +248,6 @@ Open the application menu to access your preferences.
 | Date format | DD/MM/YYYY, MM/DD/YYYY or ISO. |
 | Time format | 12-hour or 24-hour. |
 | Units | Metric or imperial. |
-| Automatic refresh | Off, 1, 3, 6, 12 or 24 hours. |
 
 ### UTC and local time
 
@@ -262,19 +261,9 @@ Local circumstances can therefore be displayed in either UTC or LT.
 
 Stellar occultation predictions may change as new astrometric observations and updated ephemerides become available.
 
-OccultNow provides two ways to update your predictions.
-
-### Manual refresh
-
 Use **Refresh** to retrieve updated predictions from the Solar System Portal.
 
 The application displays the time of the last successful update, allowing you to check how recent your loaded predictions are.
-
-### Automatic refresh
-
-Enable automatic refresh in the application preferences and select your preferred update interval.
-
-Automatic updates depend on the browser keeping the application running. OccultNow does not continuously update predictions while the application is closed.
 
 If an update fails, previously loaded predictions remain available.
 

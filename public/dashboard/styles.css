@@ -360,19 +360,16 @@ button {
     position: relative;
     isolation: isolate;
     overflow: hidden;
-    padding: 22px;
+    padding: 10px 20px;
     border: 1px solid var(--accent-border);
     border-radius: 22px;
     background: linear-gradient(145deg, var(--accent-soft), transparent 58%), var(--row-bg);
     box-shadow: var(--card-shadow)
 }
 
-
-
-
 .home-event-badge {
     display: inline-block;
-    padding: 5px 9px;
+    padding: 2px 8px;
     border-radius: 999px;
     background: var(--accent-soft);
     color: var(--mint);
@@ -382,9 +379,9 @@ button {
 }
 
 .home-feature-heading h2 {
-    margin: 13px 0 6px;
+    margin: 0;
     color: var(--text);
-    font-size: clamp(1.875rem, 8.8vw, 2.5rem);
+    font-size: clamp(1.875rem, 8vw, 2.25rem);
     font-weight: 650;
     line-height: 1.1;
     letter-spacing: -.04em;
@@ -398,16 +395,17 @@ button {
 }
 
 .home-schedule {
-    display: flex;
+    display: grid;
+    grid-template-columns: auto auto;
     align-items: center;
-    gap: 12px;
-    margin-top: 20px
+    justify-items: end;
+    gap: 2px 6px;
+    text-align: right
 }
 
 .home-schedule>svg {
-    flex: none;
-    width: 21px;
-    height: 21px;
+    width: 16px;
+    height: 16px;
     fill: none;
     stroke: var(--mint);
     stroke-width: 1.4;
@@ -416,9 +414,7 @@ button {
 }
 
 .home-schedule>div {
-    display: grid;
-    gap: 3px;
-    min-width: 0
+    display: contents
 }
 
 .home-schedule span {
@@ -426,10 +422,15 @@ button {
     font-size: var(--font-xs)
 }
 
+.home-schedule b,
+.home-schedule small {
+    grid-column: 1 / -1
+}
+
 .home-schedule b {
-    font-size: 1.0625rem;
+    font-size: .9375rem;
     font-weight: 600;
-    overflow-wrap: anywhere
+    white-space: nowrap
 }
 
 .home-schedule small {
@@ -439,8 +440,8 @@ button {
 }
 
 .home-countdown {
-    margin-top: 18px;
-    padding-top: 15px;
+    margin-top: 7px;
+    padding-top: 5px;
     border-top: 1px solid var(--line)
 }
 
@@ -455,7 +456,7 @@ button {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 14px;
-    margin-top: 8px
+    margin-top: 0
 }
 
 .home-timer.has-days {
@@ -465,7 +466,7 @@ button {
 .home-timer-unit {
     position: relative;
     display: grid;
-    gap: 4px;
+    gap: 1px;
     text-align: center
 }
 
@@ -481,7 +482,7 @@ button {
 }
 
 .home-timer-unit b {
-    font-size: clamp(1.875rem, 9.4vw, 2.5rem);
+    font-size: clamp(1.875rem, 8.8vw, 2.25rem);
     font-weight: 600;
     line-height: 1.15;
     letter-spacing: -.045em
@@ -499,7 +500,7 @@ button {
 }
 
 .home-past-notice {
-    margin: 18px 0 0;
+    margin: 10px 0 0;
     color: var(--muted);
     font-size: var(--font-sm)
 }
@@ -509,8 +510,8 @@ button {
     justify-content: space-between;
     align-items: center;
     gap: 12px;
-    margin-top: 18px;
-    padding-top: 14px;
+    margin-top: 7px;
+    padding-top: 7px;
     border-top: 1px solid var(--line)
 }
 
@@ -571,14 +572,15 @@ button {
 .home-metrics {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin-top: 18px;
-    padding-top: 16px;
+    margin-top: 7px;
+    padding-top: 7px;
     border-top: 1px solid var(--line)
 }
 
 .home-metric {
     display: grid;
-    gap: 5px;
+    gap: 0;
+    line-height: 1.3;
     min-width: 0;
     padding-right: 14px
 }
@@ -769,7 +771,7 @@ button {
 
 @media (max-width:380px) {
     .home-feature {
-        padding: 18px
+        padding: 10px 14px
     }
 
     .home-overview h1 {
@@ -1174,10 +1176,6 @@ button {
     --segments: 3
 }
 
-.segmented-control--grid {
-    border-radius: 24px
-}
-
 .details-mode {
     margin-top: 12px
 }
@@ -1248,6 +1246,10 @@ button {
 }
 
 .details-instant {
+    display: flex;
+    align-items: center;
+    container-type: inline-size;
+    white-space: nowrap;
     position: relative;
     z-index: 1;
     margin-top: 15px;
@@ -1261,8 +1263,26 @@ button {
 }
 
 .details-instant b {
-    font-size: 0.875rem;
-    white-space: nowrap
+    font-size: .875rem
+}
+
+.details-instant small {
+    margin-left: auto;
+    letter-spacing: normal
+}
+
+.details-instant .instant-short {
+    display: none
+}
+
+@container (max-width: 310px) {
+    .details-instant .instant-full { display: none }
+    .details-instant .instant-short { display: block }
+}
+
+@container (max-width: 335px) {
+    .details-instant span, .home-schedule.details-instant b { font-size: .75rem }
+    .details-instant > svg { width: 14px }
 }
 
 .circumstances-list {
@@ -1668,8 +1688,7 @@ button {
     line-height: 1.1
 }
 
-.search-view>form,
-.search-view>.drawer-note {
+.search-view>form {
     flex: none
 }
 
@@ -2387,18 +2406,6 @@ button {
     padding: 15px
 }
 
-.drawer-note {
-    display: flex;
-    justify-content: space-between;
-    color: var(--muted);
-    font-size: var(--font-xs);
-    margin-top: 14px
-}
-
-.drawer-note b {
-    color: var(--text)
-}
-
 /* Em telas maiores, mantém o painel com aparência de aplicativo móvel. */
 @media (min-width:481px) {
     body {
@@ -2591,63 +2598,25 @@ button {
 }
 
 
+.home-feature-top .home-schedule {
+    row-gap: 0;
+    line-height: 1.2;
+    transform: translateY(3px);
+}
+
 .home-feature-top {
+    margin-top: 3px;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    align-items: start;
-    gap: 7px 16px
-}
-
-.home-feature-top .home-feature-heading {
-    display: contents
-}
-
-.home-feature-top .home-event-badge {
-    grid-column: 1 / -1;
-    grid-row: 1;
-    justify-self: start;
-    margin-bottom: 6px
-}
-
-.home-feature-top h2 {
-    grid-column: 1;
-    grid-row: 2;
-    margin: 0
-}
-
-.home-feature-top .home-feature-heading p {
-    grid-column: 1;
-    grid-row: 3
-}
-
-.home-feature-top .home-schedule {
-    grid-column: 2;
-    grid-row: 2 / 4;
-    margin-top: 0;
-    gap: 7px
-}
-
-.home-feature-top .home-schedule > svg {
-    width: 18px;
-    height: 18px
-}
-
-.home-feature-top .home-schedule b {
-    font-size: 0.875rem;
-    white-space: nowrap
+    align-items: center;
+    gap: 12px;
+    overflow-wrap: anywhere;
 }
 
 @media (max-width: 380px) {
-    .home-feature-top {
-        grid-template-columns: minmax(0, 1fr);
-        row-gap: 7px
-    }
-
-    .home-feature-top .home-schedule {
-        grid-column: 1;
-        grid-row: 4;
-        margin-top: 7px
-    }
+    .home-feature-top { gap: 8px }
+    .home-feature-heading h2 { font-size: 1.625rem }
+    .home-feature-top .home-schedule b { font-size: .875rem }
 }
 
 .details-heading-row {

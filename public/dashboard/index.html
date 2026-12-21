@@ -162,9 +162,6 @@
         </span><span class="switch-control"><input id="nightside" type="checkbox" role="switch" aria-label="Show night-side events only" checked><span class="switch-track"></span></span></label>
         <button class="primary" type="submit">SEARCH EVENTS</button>
       </form>
-      <div class="drawer-note">
-        <span>Automatic refresh</span><b id="searchRefreshSummary">Off</b>
-      </div>
     </section>
 
     <nav class="bottom-nav" aria-label="Display views">
@@ -218,13 +215,6 @@
               <i class="material-icons">chevron_right</i>
             </span>
           </button>
-          <button type="button" class="preference-link" data-preferences-page="preferencesRefresh">
-            <b>Automatic refresh</b>
-            <span>
-              <small id="refreshSummary">Off</small>
-              <i class="material-icons">chevron_right</i>
-            </span>
-          </button>
           <button type="button" class="preference-link" data-preferences-page="preferencesLocations">
             <b>Locations</b>
             <span>
@@ -269,20 +259,6 @@
               <button type="button" id="metricUnitsButton" class="active" aria-pressed="true">Metric · km</button>
               <button type="button" id="imperialUnitsButton" aria-pressed="false">Imperial · mi</button>
             </div>
-          </div>
-        </section>
-        <section id="preferencesRefresh" class="preferences-page">
-          <div class="field">
-            <span>Update events automatically</span>
-            <div class="segmented-control segmented-control--grid" role="group" aria-label="Automatic refresh interval">
-              <button type="button" aria-pressed="true" data-refresh-hours="0">Off</button>
-              <button type="button" aria-pressed="false" data-refresh-hours="1">Every 1h</button>
-              <button type="button" aria-pressed="false" data-refresh-hours="3">Every 3h</button>
-              <button type="button" aria-pressed="false" data-refresh-hours="6">Every 6h</button>
-              <button type="button" aria-pressed="false" data-refresh-hours="12">Every 12h</button>
-              <button type="button" aria-pressed="false" data-refresh-hours="24">Every 24h</button>
-            </div>
-            <small class="field-help">Saved events remain available when automatic updates are off.</small>
           </div>
         </section>
         <section id="preferencesLocations" class="preferences-page">
@@ -388,16 +364,16 @@
       </header>
 
       <article class="home-feature" data-home-feature>
+        <span class="home-event-badge" data-home-badge>NEXT EVENT</span>
         <div class="home-feature-top">
-        <div class="home-feature-heading">
-          <span class="home-event-badge" data-home-badge>NEXT EVENT</span>
-          <h2 data-field="name"></h2>
-          <p data-field="classification"></p>
-        </div>
-        <div class="home-schedule">
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 3v4m8-4v4M4 11h16m-11 4h2m2 0h2"/></svg>
-          <div><span data-field="date"></span><b data-field="time"></b><small>Geocentric time</small></div>
-        </div>
+          <div class="home-feature-heading">
+            <h2 data-field="name"></h2>
+            <p data-field="classification"></p>
+          </div>
+          <div class="home-schedule">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 3v4m8-4v4M4 11h16m-11 4h2m2 0h2"/></svg>
+            <div><span data-field="date"></span><b data-field="time"></b><small>Geocentric time</small></div>
+          </div>
         </div>
         <div class="home-countdown" data-home-countdown aria-live="off">
           <span class="home-countdown-label">Starts in</span>
@@ -476,7 +452,8 @@
             <div>
               <span data-details-date></span>
               <b data-details-time></b>
-              <small data-details-instant-label>Local mid-time</small>
+              <small class="instant-full" data-details-instant-label>Local mid-time</small>
+              <small class="instant-short" data-details-instant-short>Mid-time</small>
             </div>
           </div>
         </header>

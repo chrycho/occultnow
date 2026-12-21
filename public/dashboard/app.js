@@ -26,7 +26,6 @@
     listSort: "date",
     detailsMode: "local",
     detailsSheetOpen: false,
-    autoRefreshHours: 0,
     activeSearch: null,
     locations: [],
     activeLocationId: null,
@@ -37,7 +36,6 @@
     locationChangePending: false
   };
 
-  let refreshTimer = null;
   let locationRequestId = 0;
   let detailsSheetSession = null;
   let detailsSheetDrag = null;
@@ -60,7 +58,6 @@
   const fromKm = value => state.unitSystem === "imperial" ? Number(value) * KM_TO_MI : Number(value);
   const distanceText = (value, digits = 0) => `${num(fromKm(value), digits)}${state.unitSystem === "imperial" ? "mi" : "km"}`;
   const localISODate = (days = 0) => formatInZone(new Date(Date.now() + days * 86400000), state.timeZone, "en-CA", { year: "numeric", month: "2-digit", day: "2-digit" });
-  const localDateKey = iso => { const date = new Date(iso); return Number.isFinite(date.getTime()) ? formatInZone(date, state.timeZone, "en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }) : "" };
   const periodLabel = () => ({ next24h: "NEXT 24 HOURS", nextweek: "NEXT 7 DAYS", nextmonth: "NEXT 30 DAYS" }[state.periodPreset] || `${inputDateLabel(state.searchStartDate)} — ${inputDateLabel(state.searchEndDate)}`);
   const current = () => state.events[state.event] || null;
   const measured = (value, digits, unit = "") => value != null && value !== "" && Number.isFinite(Number(value)) ? `${num(value, digits)}${unit ? ` ${unit}` : ""}` : "—";
@@ -571,6 +568,7 @@
     else siteRow.setAttribute("aria-hidden", "true");
     view.querySelector("[data-details-site-name]").textContent = site?.name || "No active site";
     view.querySelector("[data-details-instant-label]").textContent = local ? "Local mid-time" : "Geocentric C/A instant";
+    view.querySelector("[data-details-instant-short]").textContent = local ? "Mid-time" : "C/A instant";
     const instant = eventInstantParts(model.instant);
     view.querySelector("[data-details-date]").textContent = instant ? displayDate(model.instant) : "—";
     const time = view.querySelector("[data-details-time]");
@@ -751,7 +749,7 @@
   }
 
   // Persiste filtros, coordenadas, período e formato de horário no localStorage.
-  function save() { const location = activeLocation(); localStorage.setItem("occ-phone-settings", JSON.stringify({ searchStartDate: state.searchStartDate, searchEndDate: state.searchEndDate, periodPreset: state.periodPreset, latitude: location?.latitude ?? "", longitude: location?.longitude ?? "", radiusKm: toKm($("radius").value), magnitude: $("magnitude").value, uncertaintyKm: toKm($("uncertainty").value), magnitudeDrop: $("magnitudeDrop").value, eventDuration: $("eventDuration").value, diameterMin: $("diameterMin").value, diameterMax: $("diameterMax").value, nightside: $("nightside").checked, timeZone: state.timeZone, timeMode: state.timeMode, hourFormat: state.hourFormat, unitSystem: state.unitSystem, dateFormat: state.dateFormat, listSort: state.listSort, autoRefreshHours: state.autoRefreshHours, locations: state.locations, activeLocationId: state.activeLocationId, locationChangePending: state.locationChangePending })) }
+  function save() { const location = activeLocation(); localStorage.setItem("occ-phone-settings", JSON.stringify({ searchStartDate: state.searchStartDate, searchEndDate: state.searchEndDate, periodPreset: state.periodPreset, latitude: location?.latitude ?? "", longitude: location?.longitude ?? "", radiusKm: toKm($("radius").value), magnitude: $("magnitude").value, uncertaintyKm: toKm($("uncertainty").value), magnitudeDrop: $("magnitudeDrop").value, eventDuration: $("eventDuration").value, diameterMin: $("diameterMin").value, diameterMax: $("diameterMax").value, nightside: $("nightside").checked, timeZone: state.timeZone, timeMode: state.timeMode, hourFormat: state.hourFormat, unitSystem: state.unitSystem, dateFormat: state.dateFormat, listSort: state.listSort, locations: state.locations, activeLocationId: state.activeLocationId, locationChangePending: state.locationChangePending })) }
 
   // Mantém a última resposta disponível para reabrir o aplicativo sem consultar a API.
   function saveSnapshot() {
@@ -774,11 +772,6 @@
     } catch (error) { console.warn("Could not restore the event snapshot", error); return false }
   }
 
-  // Na primeira abertura de um novo dia, mantém o snapshot visível e o atualiza em segundo plano.
-  function snapshotNeedsDailyRefresh() {
-    return !state.lastSync || localDateKey(state.lastSync) !== localISODate()
-  }
-
   // Recupera as preferências salvas; valores ausentes mantêm os padrões do HTML.
   function restore() {
     try {
@@ -788,7 +781,6 @@
         state.periodPreset = ["next24h", "nextweek", "nextmonth", "custom"].includes(s.periodPreset) ? s.periodPreset : "next24h"; state.searchStartDate = s.searchStartDate || ""; state.searchEndDate = s.searchEndDate || "";
         state.dateFormat = ["dmy", "mdy", "iso"].includes(s.dateFormat) ? s.dateFormat : "dmy";
         state.listSort = ["date", "magnitude", "drop", "duration"].includes(s.listSort) ? s.listSort : "date";
-        state.autoRefreshHours = [0, 1, 3, 6, 12, 24].includes(Number(s.autoRefreshHours)) ? Number(s.autoRefreshHours) : 0;
         state.locationChangePending = s.locationChangePending === true;
         ["magnitude", "magnitudeDrop", "eventDuration", "diameterMin", "diameterMax"].forEach(k => { if (s[k] != null) $(k).value = s[k] });
         state.locations = Array.isArray(s.locations) ? s.locations.map(normalizeLocation).filter(Boolean) : [];
@@ -824,28 +816,13 @@
   function updateCustomPeriod() { state.searchStartDate = $("searchStartDate").value; state.searchEndDate = $("searchEndDate").value; setPeriod("custom", false) }
   function updatePreferenceSummaries() {
     const dates = { dmy: "dd/mm/yyyy", mdy: "mm/dd/yyyy", iso: "yyyy-mm-dd" };
-    const refreshLabel = state.autoRefreshHours === 0 ? "Off" : `Every ${state.autoRefreshHours} hour${state.autoRefreshHours === 1 ? "" : "s"}`;
     $("dateTimeSummary").textContent = `${timeLabel()} · ${dates[state.dateFormat]} · ${state.hourFormat.toUpperCase()}`;
     $("unitsSummary").textContent = state.unitSystem === "imperial" ? "Imperial · mi" : "Metric · km";
-    $("refreshSummary").textContent = refreshLabel;
-    $("searchRefreshSummary").textContent = refreshLabel;
     const location = activeLocation();
     $("locationsSummary").textContent = location ? location.name : "No location saved";
     updateSearchLocationUI();
-    document.querySelectorAll("[data-refresh-hours]").forEach(button => setChoiceActive(button, Number(button.dataset.refreshHours) === state.autoRefreshHours));
   }
 
-  function scheduleAutoRefresh() {
-    if (refreshTimer) clearInterval(refreshTimer);
-    refreshTimer = state.autoRefreshHours > 0 ? setInterval(() => refreshEvents({ background: true, refresh: true }), state.autoRefreshHours * 60 * 60 * 1000) : null;
-  }
-
-  function setAutoRefresh(hours) {
-    state.autoRefreshHours = hours;
-    updatePreferenceSummaries();
-    scheduleAutoRefresh();
-    save();
-  }
   function updateTimeButtons() { setChoiceActive($("utcTimeButton"), state.timeMode === "UTC"); setChoiceActive($("localTimeButton"), state.timeMode === "LOCAL"); updatePreferenceSummaries() }
   function updateHourFormatButtons() { setChoiceActive($("hour24Button"), state.hourFormat === "24h"); setChoiceActive($("hour12Button"), state.hourFormat === "12h"); updatePreferenceSummaries() }
 
@@ -1132,8 +1109,7 @@
     }
   }
 
-  async function refreshEvents({ background = false, refresh = false } = {}) {
-    if (background && state.activeSearch) return;
+  async function refreshEvents({ refresh = false } = {}) {
     cancelSearch(false);
     const loc = searchCoordinates();
     if (!loc) { state.loading = false; render(); return; }
@@ -1146,7 +1122,7 @@
     state.searchProgress = "";
     state.doneDays = state.totalDays = 0;
     state.searchError = "";
-    state.loading = !background;
+    state.loading = true;
     setStatus("searching", "Searching for events");
     render();
     try {
@@ -1163,7 +1139,7 @@
           ? `Retrying ${retryDate} UTC…`
           : `${done} of ${total} UTC days checked`;
         updateSearchControls();
-        if (background || !added?.length) return;
+        if (!added?.length) return;
         const first = !preview.length;
         const start = preview.length;
         for (const event of added) preview.push(event);
@@ -1207,7 +1183,7 @@
         state.loading = false;
         if (state.searchStatus === "ready") saveSnapshot();
         const list = $("view").querySelector?.(".event-list");
-        if (list && !background) listScrollToRestore = list.scrollTop;
+        if (list) listScrollToRestore = list.scrollTop;
         render();
       }
     }
@@ -1235,7 +1211,7 @@
   }
   function showPreferencesPage(id = "preferencesMain") {
     if (id !== "preferencesLocationEditor") cancelLocationRequest();
-    const titles = { preferencesMain: "Menu", preferencesDate: "Date format", preferencesUnits: "Units", preferencesRefresh: "Automatic refresh", preferencesLocations: "Locations", preferencesLocationEditor: state.editingLocationId ? "Edit location" : "Add location" };
+    const titles = { preferencesMain: "Menu", preferencesDate: "Date format", preferencesUnits: "Units", preferencesLocations: "Locations", preferencesLocationEditor: state.editingLocationId ? "Edit location" : "Add location" };
     document.querySelectorAll(".preferences-page").forEach(page => page.classList.toggle("active", page.id === id));
     $("preferencesTitle").textContent = titles[id] || "Menu";
     $("preferencesBackButton").hidden = id === "preferencesMain";
@@ -1300,7 +1276,6 @@
   };
   document.querySelectorAll("[data-preferences-page]").forEach(button => button.onclick = () => showPreferencesPage(button.dataset.preferencesPage));
   $("darkThemeToggle").onchange = event => setTheme(event.target.checked ? "dark" : "light");
-  document.querySelectorAll("[data-refresh-hours]").forEach(button => button.onclick = () => setAutoRefresh(Number(button.dataset.refreshHours)));
   $("radius").oninput = updateRadiusOutput;
   $("magnitude").oninput = updateMagnitudeOutput;
   $("addLocationButton").onclick = () => openLocationEditor();
@@ -1348,9 +1323,8 @@
 
   // Inicialização da aplicação.
   populateTimeZoneOptions(); setTheme(document.documentElement.dataset.theme); tick(); setInterval(tick, 1000);
-  restore(); scheduleAutoRefresh(); const hasSnapshot = restoreSnapshot(); requestWakeLock();
+  restore(); restoreSnapshot(); requestWakeLock();
   state.loading = false;
-  if (state.autoRefreshHours && activeLocation() && (!hasSnapshot || snapshotNeedsDailyRefresh())) refreshEvents({ background: true });
   render();
 })();
 
