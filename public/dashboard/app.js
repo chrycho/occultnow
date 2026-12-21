@@ -318,7 +318,7 @@
   function loadLocalCalculator() {
     if (localCalculator.status !== "idle") return;
     localCalculator.status = "loading";
-    import("./local-circumstances.js?v=1").then(module => {
+    import("./local-circumstances.js").then(module => {
       localCalculator.calculate = module.calculateLocalCircumstances; localCalculator.status = "ready";
     }).catch(error => {
       localCalculator.status = "error"; console.warn("Could not load local circumstances calculator", error);
@@ -1258,3 +1258,9 @@
   else if (snapshotNeedsDailyRefresh()) refreshEvents(true, true);
   render();
 })();
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./service-worker.js").catch(error => {
+    console.warn("Offline support unavailable", error);
+  });
+}
