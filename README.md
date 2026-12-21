@@ -382,8 +382,7 @@ outros eventos carregados ocorrem nas próximas 24 horas. Quando não há evento
 seguintes, oferece um atalho para ajustar a busca. À esquerda do contador de eventos, a Home mostra **Last search** com o horário
 da consulta e inclui a data quando ela é de outro dia. Durante consultas, mostra
 **Searching…**; após falhas, **Update failed · Showing previous results**; sem
-consulta concluída, **No search yet**. Dados de demonstração são identificados
-como **Demo data · Search unavailable**.
+consulta concluída, **No search yet**. Uma falha sem resultados anteriores mostra **Search failed**.
 
 A contagem regressiva atualiza apenas os números a cada segundo, preservando foco e rolagem.
 Quando a previsão em destaque passa, Home seleciona a próxima disponível sem
@@ -643,20 +642,18 @@ em banco no servidor. O armazenamento pertence à origem acessada no navegador:
 mudar o IP, a porta ou usar `localhost` em lugar do IP pode abrir um conjunto
 separado de preferências. Limpar os dados do site remove essas informações.
 
-### Busca vazia, erros e demonstração
+### Busca vazia e erros
 
 | Situação | Comportamento |
 | --- | --- |
 | Busca completa com eventos | Substitui a lista e salva o snapshot |
 | Busca completa sem eventos | Mostra o estado vazio; não insere demonstrações |
 | Falha com eventos já carregados | Preserva a lista anterior e sinaliza que a atualização falhou |
-| Falha sem eventos carregados | Usa 20 eventos sintéticos com aviso explícito de demonstração e motivo da falha |
+| Falha sem eventos carregados | Exibe a falha e oferece nova tentativa sem criar eventos |
 | Falha em uma página intermediária | Rejeita a busca inteira; não publica nem armazena em cache o resultado parcial |
 
-Os eventos sintéticos servem para visualizar a interface e não são previsões de
-observação. Seus identificadores começam com `demo-`. O snapshot pode conter
-esses eventos; ao restaurar um snapshot composto de demonstrações, a interface
-preserva essa identificação. Falhas de busca exibem um aviso persistente na Home
+O navegador descarta snapshots antigos que contenham eventos de demonstração,
+preservando os locais e filtros salvos. Falhas de busca exibem um aviso persistente na Home
 e na List com a mensagem retornada pelo servidor e um botão **Retry**. Respostas
 inválidas não são interpretadas como buscas vazias e não apagam eventos reais.
 

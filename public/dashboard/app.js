@@ -1,46 +1,5 @@
 (() => {
   const api = createApi(API_CONFIG);
-  // Objetos usados quando a API real está indisponível ou não retorna eventos.
-  const demoBodies = [
-    ["(433) Eros", "Near-Earth asteroid", "NEA"], ["(704) Interamnia", "Main-belt asteroid", "MBA"],
-    ["(50000) Quaoar", "Trans-Neptunian object", "TNO"], ["(10199) Chariklo", "Centaur", "CEN"],
-    ["(2060) Chiron", "Centaur", "CEN"], ["(136199) Eris", "Dwarf planet", "TNO"],
-    ["(4) Vesta", "Main-belt asteroid", "MBA"], ["(2) Pallas", "Main-belt asteroid", "MBA"],
-    ["(10) Hygiea", "Main-belt asteroid", "MBA"], ["(16) Psyche", "Main-belt asteroid", "MBA"],
-    ["(87) Sylvia", "Main-belt asteroid", "MBA"], ["(90) Antiope", "Main-belt asteroid", "MBA"],
-    ["(20000) Varuna", "Trans-Neptunian object", "TNO"], ["(28978) Ixion", "Plutino", "TNO"],
-    ["(90377) Sedna", "Detached object", "TNO"], ["(90482) Orcus", "Plutino", "TNO"],
-    ["(120347) Salacia", "Trans-Neptunian object", "TNO"], ["(225088) Gonggong", "Scattered-disc object", "TNO"],
-    ["(307261) 2002 MS4", "Trans-Neptunian object", "TNO"], ["(38628) Huya", "Plutino", "TNO"]
-  ];
-  const demoEvents = demoBodies.map(([name, base_dynclass, dynclass], i) => ({
-    id: `demo-${String(i + 1).padStart(2, "0")}`,
-    name,
-    date_time: new Date(Date.now() + (1.5 + i * 1.1) * 3600000).toISOString(),
-    g_star: Number((10.2 + i * .23).toFixed(2)),
-    magnitude_drop: Number((.6 + i % 7 * .42).toFixed(2)),
-    event_duration: Number((2.4 + i % 9 * .83).toFixed(2)),
-    closest_approach_uncertainty_km: 18 + i * 9,
-    closest_approach: Number((.42 + i * .217).toFixed(3)),
-    position_angle: Number((42.5 + i * 11.37).toFixed(2)),
-    velocity: Number((12.35 + i * .4137).toFixed(4)),
-    delta: Number((.72 + i * .031).toFixed(3)),
-    instant_uncertainty: Number((3.5 + i * 1.27).toFixed(1)),
-    moon_separation: Number((22 + i * 6.7 % 150).toFixed(2)),
-    moon_illuminated_fraction: Number((.08 + i * .041 % .9).toFixed(3)),
-    sun_elongation: Number((68 + i * 4.37 % 110).toFixed(1)),
-    created_at: new Date(Date.now() - (30 + i) * 86400000).toISOString(),
-    bsp_source: "JPL",
-    bsp_planetary: "de440",
-    diameter: Number((45 + i * 73.4).toFixed(1)),
-    base_dynclass,
-    dynclass,
-    ra_star_candidate: `${String((17 + i) % 24).padStart(2, "0")} 30 25.0174`,
-    dec_star_candidate: `${i % 2 ? "-" : "+"}${String(20 + i % 50).padStart(2, "0")} 37 23.559`,
-    ra_star_with_pm: `${String((17 + i) % 24).padStart(2, "0")} 30 25.0174`,
-    dec_star_with_pm: `${i % 2 ? "-" : "+"}${String(20 + i % 50).padStart(2, "0")} 37 23.559`
-  }));
-
   // Estado central da interface. Alterações nele são refletidas pela função render().
   const DEVICE_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const state = {
@@ -213,7 +172,7 @@
     if (hasEvent) {
       const { event, index, time } = model.featured;
       view.dataset.featureTime = String(time);
-      view.querySelector("[data-home-badge]").textContent = String(event.id).startsWith("demo-") ? "DEMO EVENT" : model.future ? "NEXT EVENT" : "LAST LOADED EVENT";
+      view.querySelector("[data-home-badge]").textContent = model.future ? "NEXT EVENT" : "LAST LOADED EVENT";
       view.querySelector("[data-home-countdown]").hidden = !model.future;
       view.querySelector("[data-home-past]").hidden = model.future;
       const openEvent = view.querySelector("#homeNextEvent");
@@ -253,8 +212,7 @@
 
   function homeSearchStatus(now = Date.now()) {
     if (state.searchStatus === "searching") return { text: "Searching…", kind: "searching" };
-    if (state.dataStatus === "demo") return { text: "Demo data · Search unavailable", kind: "warning" };
-    if (state.searchStatus === "failed") return { text: "Update failed · Showing previous results", kind: "warning" };
+    if (state.searchStatus === "failed") return { text: state.events.length ? "Update failed · Showing previous results" : "Search failed", kind: "warning" };
     if (!state.lastSync || !Number.isFinite(new Date(state.lastSync).getTime())) return { text: "No search yet", kind: "idle" };
     const zone = displayZone();
     const dayOptions = { year: "numeric", month: "2-digit", day: "2-digit" };
@@ -660,10 +618,8 @@
   function createSearchFailureNotice() {
     const notice = cloneTemplate("searchFailureTemplate");
     notice.querySelector("[data-search-error]").textContent = state.searchError || "The request could not be completed.";
-    const demo = state.events.length && state.events.every(event => String(event.id).startsWith("demo-"));
-    notice.querySelector("[data-search-kept]").textContent = demo
-      ? "Showing demonstration events, not search results."
-      : state.events.length ? "Previous results have been kept." : "No search results are available.";
+    notice.querySelector("[data-search-kept]").textContent = state.events.length
+      ? "Previous results have been kept." : "No search results are available.";
     notice.querySelector("button").onclick = () => refreshEvents(true);
     return notice;
   }
@@ -758,8 +714,12 @@
     try {
       const snapshot = JSON.parse(localStorage.getItem("occ-phone-snapshot"));
       if (!snapshot || !Array.isArray(snapshot.events) || !snapshot.events.length) return false;
+      if (snapshot.events.some(event => String(event.id).startsWith("demo-"))) {
+        localStorage.removeItem("occ-phone-snapshot");
+        return false;
+      }
       state.events = snapshot.events; state.event = Math.min(Math.max(Number(snapshot.event) || 0, 0), state.events.length - 1); state.lastSync = snapshot.lastSync || null; state.lastQueryKey = snapshot.lastQueryKey || "";
-      state.dataStatus = state.events.every(event => String(event.id).startsWith("demo-")) ? "demo" : "saved"; state.loading = false;
+      state.dataStatus = "saved"; state.loading = false;
       setConnection("saved", "Manual location", "Using saved event data"); return true;
     } catch (error) { console.warn("Could not restore the event snapshot", error); return false }
   }
@@ -1127,7 +1087,17 @@
       state.searchStatus = "ready"; state.lastQueryKey = queryKey; state.dataStatus = p.cached ? "cached" : "live"; state.lastSync = new Date().toISOString(); state.locationChangePending = false;
       save(); updateSearchLocationUI();
       setConnection("live", "Manual location", received.length ? `${received.length} events loaded · All pages received` : "No events match the search filters");
-    } catch (err) { state.searchStatus = "failed"; state.searchError = err.message || "Could not connect to the server."; if (!state.events.length) { state.events = demoEvents; state.dataStatus = "demo"; setConnection("error", "Using demo data (development mode)", "API or network unavailable") } else { state.dataStatus = state.events.every(event => String(event.id).startsWith("demo-")) ? "demo" : "saved"; setConnection("saved", "Using saved events · Update unavailable", "Update failed; using saved event data") } console.warn(err) } finally { if (!background) state.loading = false; saveSnapshot(); render() }
+    } catch (err) {
+      state.searchStatus = "failed";
+      state.searchError = err.message || "Could not connect to the server.";
+      state.dataStatus = state.events.length ? "saved" : "error";
+      setConnection(state.dataStatus, state.events.length ? "Using saved events · Update unavailable" : "Search failed", state.searchError);
+      console.warn(err);
+    } finally {
+      if (!background) state.loading = false;
+      saveSnapshot();
+      render();
+    }
   }
 
   // Mantém a tela ligada em navegadores que oferecem a API Wake Lock.

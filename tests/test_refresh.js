@@ -43,7 +43,6 @@ async function run() {
             if (data.events) data.events = data.events.map(e => ({...e, date_time: '2027-06-15T12:00:00Z'}));
             return {...response, json: async () => data};
         },
-        demoEvents: [{id: 'demo-1'}],
         setStatus() {}, setConnection() {}, showToast() {}, saveSnapshot() {},
         save() {}, updateSearchLocationUI() {}, render() {},
         console: {warn() {}},
@@ -83,9 +82,9 @@ async function run() {
 
     response = {ok: false, json: async () => ({error: 'Remote service timed out'})};
     await refresh();
-    assert(state.dataStatus === 'demo' && state.searchError === 'Remote service timed out', 'Initial failure identifies demonstration events and keeps timeout reason');
+    assert(state.events.length === 0 && state.dataStatus === 'error' && state.searchError === 'Remote service timed out', 'Timeout shows the error without fabricated events');
     await refresh();
-    assert(state.dataStatus === 'demo', 'Repeated failures do not relabel demonstration events as real saved results');
+    assert(state.events.length === 0 && state.searchStatus === 'failed', 'Repeated failures leave the list empty');
     print('PASS: refresh replacement, future dates, selection, failure preservation, and empty results');
 }
 
