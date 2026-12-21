@@ -757,9 +757,12 @@ repetições desses períodos geralmente produzem chaves diferentes e não reapr
 o cache. Buscas personalizadas idênticas podem reutilizá-lo.
 
 Cada requisição remota usa timeout de 45 segundos. Não há limite de tempo global
-para a soma das páginas. Se uma consulta diária retornar HTTP 504, o navegador
+para a soma das páginas. Se uma consulta diária retornar HTTP 504 ou um erro de gateway 502 transitório, o navegador
 aguarda o fim do par e tenta novamente só o dia que falhou, uma vez. Se persistir,
-a tela informa a data UTC. **Retry** com os mesmos filtros reaproveita até 32 dias
+a busca continua nos demais dias, exceto quando as duas datas de um lote falham
+mesmo após a repetição. A tela informa as datas UTC afetadas e oferece **Partial
+results** com nomes e horários dos eventos dos dias completos. Essa prévia não
+substitui a lista anterior nem entra no snapshot. **Retry** com os mesmos filtros reaproveita até 32 dias
 completos por até 10 minutos na mesma sessão. A lista só muda quando todos os dias
 forem recebidos. O cache do servidor mantém até 32 entradas e descarta
 as vencidas na próxima gravação.

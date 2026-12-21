@@ -2736,6 +2736,17 @@ button {
 .search-failure > div { min-width: 0; flex: 1 }
 .search-failure p { margin: 5px 0; overflow-wrap: anywhere }
 .search-failure small { color: var(--muted); line-height: 1.4 }
+.search-failure details { margin-top: 8px }
+.search-failure summary { color: var(--mint); cursor: pointer }
+.search-failure ul {
+    max-height: 23dvh;
+    overflow-y: auto;
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+}
+.search-failure li { padding: 6px 0; overflow-wrap: anywhere }
+.search-failure time { display: block; color: var(--muted); font-size: var(--font-xs) }
 .search-failure button {
     flex: none;
     min-height: 44px;

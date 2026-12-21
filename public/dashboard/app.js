@@ -11,6 +11,7 @@
     lastSync: null,
     searchStatus: "idle",
     searchError: "",
+    partialEvents: [],
     lastQueryKey: "",
     dataStatus: "loading",
     wakeLock: null,
@@ -605,8 +606,21 @@
   function createSearchFailureNotice() {
     const notice = cloneTemplate("searchFailureTemplate");
     notice.querySelector("[data-search-error]").textContent = state.searchError || "The request could not be completed.";
+    const preview = notice.querySelector("[data-partial-results]");
+    if (state.partialEvents.length) {
+      notice.querySelector("[data-error-title]").textContent = "Search incomplete";
+      preview.hidden = false;
+      notice.querySelector("[data-partial-count]").textContent = String(state.partialEvents.length);
+      const list = preview.querySelector("ul");
+      for (const event of state.partialEvents) {
+        const row = cloneTemplate("partialEventTemplate");
+        row.querySelector("b").textContent = event.name || "—";
+        row.querySelector("time").textContent = `${displayDate(event.date_time)} · ${fmtTime(event.date_time, displayZone())} ${timeLabel()}`;
+        list.append(row);
+      }
+    }
     notice.querySelector("[data-search-kept]").textContent = state.events.length
-      ? "Previous results have been kept." : "No search results are available.";
+      ? "Previous results have been kept." : "Tap Retry to finish the search.";
     notice.querySelector("button").onclick = () => refreshEvents(true);
     return notice;
   }
@@ -1060,6 +1074,8 @@
     if (background && state.searchStatus === "searching") return;
     const loc = searchCoordinates();
     if (!loc) { state.searchStatus = "idle"; state.loading = false; state.dataStatus = state.events.length ? "saved" : "idle"; setConnection("idle", "Location required", "Enter valid coordinates"); if (!force) showToast("Choose an observation location before searching."); saveSnapshot(); render(); return }
+    const search = state.activeSearch = Symbol();
+    state.partialEvents = [];
     state.searchStatus = "searching";
     state.searchProgress = "";
     state.searchError = "";
@@ -1073,13 +1089,14 @@
       const queryKey = `details-v2:${q.toString()}`;
       const selectedId = queryKey === state.lastQueryKey ? current()?.id : null;
       const p = await api.searchEvents(q, (done, total, retryDate) => {
-        if (background) return;
+        if (state.activeSearch !== search || background) return;
         state.searchProgress = retryDate
-          ? `Retrying ${retryDate} UTC after timeout…`
+          ? `Retrying ${retryDate} UTC…`
           : `${done} of ${total} UTC days checked`;
         const progress = $("view").querySelector?.("[data-progress]");
         if (progress) progress.textContent = state.searchProgress;
       });
+      if (state.activeSearch !== search) return;
       const received = p.events;
       state.events = received;
       state.event = Math.max(0, state.events.findIndex(event => event.id === selectedId));
@@ -1087,15 +1104,19 @@
       save(); updateSearchLocationUI();
       setConnection("live", "Manual location", received.length ? `${received.length} events loaded · All pages received` : "No events match the search filters");
     } catch (err) {
+      if (state.activeSearch !== search) return;
+      state.partialEvents = err.partialEvents || [];
       state.searchStatus = "failed";
       state.searchError = err.message || "Could not connect to the server.";
       state.dataStatus = state.events.length ? "saved" : "error";
       setConnection(state.dataStatus, state.events.length ? "Using saved events · Update unavailable" : "Search failed", state.searchError);
       console.warn(err);
     } finally {
-      if (!background) state.loading = false;
-      saveSnapshot();
-      render();
+      if (state.activeSearch === search) {
+        if (!background) state.loading = false;
+        saveSnapshot();
+        render();
+      }
     }
   }
 

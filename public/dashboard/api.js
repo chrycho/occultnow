@@ -100,6 +100,8 @@ function createApi({ mode = "proxy", proxyOrigin = "" }, request = fetch) {
       const error = await response.json().catch(() => null);
       const failure = new Error(error?.error || `HTTP ${response.status}`);
       failure.status = response.status;
+      failure.retryable = response.status === 504 || (response.status === 502 &&
+        (!error?.error || ["Remote service returned HTTP 502", "Could not reach remote service"].includes(error.error)));
       throw failure;
     }
     return response.json();
@@ -127,6 +129,7 @@ function createApi({ mode = "proxy", proxyOrigin = "" }, request = fetch) {
     interrupted = current;
     const events = [];
     let pages = 0, cached = true, done = 0;
+    const failures = [];
 
     async function loadDay(date) {
       const saved = completed.get(date);
@@ -157,18 +160,20 @@ function createApi({ mode = "proxy", proxyOrigin = "" }, request = fetch) {
         onProgress?.(done, total);
         return result;
       }));
+      const previousFailures = failures.length;
       for (const [index, outcome] of results.entries()) {
         const midnight = batch[index];
         let result = outcome.value;
         if (outcome.status === "rejected") {
-          if (outcome.reason?.status !== 504) throw outcome.reason;
+          if (!outcome.reason?.retryable) throw outcome.reason;
           const date = dates[index];
           onProgress?.(done, total, date);
           try {
             result = await loadDay(date);
           } catch (error) {
-            if (error.status !== 504) throw error;
-            throw new Error(`LIneA timed out twice for ${date} UTC. Tap Retry to resume the search.`);
+            if (!error.retryable) throw error;
+            failures.push({ date, status: error.status });
+            continue;
           }
           done++;
           onProgress?.(done, total);
@@ -180,6 +185,15 @@ function createApi({ mode = "proxy", proxyOrigin = "" }, request = fetch) {
           if (instant >= Math.max(start, midnight) && instant < Math.min(end, midnight + DAY_MS)) events.push(event);
         }
       }
+      // Pare se os dois dias do lote falharem mesmo após a segunda tentativa.
+      if (failures.length - previousFailures === 2) break;
+    }
+    if (failures.length) {
+      const reason = failures.some(f => f.status === 504) ? "Request timed out" : "HTTP 502";
+      const dates = failures.map(f => f.date).join(", ");
+      const error = new Error(`${reason} · ${dates} UTC. ${done} of ${total} UTC days checked.`);
+      error.partialEvents = events;
+      throw error;
     }
     if (interrupted === current) interrupted = null;
     return { events, count: events.length, pages, cached };

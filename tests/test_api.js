@@ -77,6 +77,23 @@ async function run() {
   let n = 0;
   const transient = createApi({}, async () => ++n === 1 ? timeout : response({ events: [fixture.event] }));
   check((await transient.searchEvents(query)).events.length === 1 && n === 3, "Transient timeout recovers automatically");
+  const week = new Params({...fixture.query, timezone: "UTC", date_from: "2026-03-01", date_to: "2026-03-08"});
+  const requested = [];
+  const partial = createApi({}, async url => {
+    const date = JSON.parse(url.split("?")[1]).date_from;
+    requested.push(date);
+    if (date === "2026-03-02" && requested.length <= 8) {
+      return {ok: false, status: 502, json: async () => { throw new SyntaxError("HTML gateway response"); }};
+    }
+    return response({events: [{date_time: date + "T12:00:00Z"}]});
+  });
+  let incomplete;
+  try { await partial.searchEvents(week); } catch (e) { incomplete = e; }
+  check(incomplete?.partialEvents.length === 7 && incomplete.message.includes("7 of 8") &&
+    incomplete.message.includes("HTTP 502"), "Keep all completed days separate after a persistent gateway failure");
+  const complete = await partial.searchEvents(week);
+  check(complete.count === 8 && requested.length === 10 && requested.at(-1) === "2026-03-02",
+    "Only the missing date should be fetched when resuming");
   for (const bad of [{ results: [], count: 2 }, { results: [{}], next: 1 }, { results: [], pageParam: 3 }]) {
     const api = createApi({mode:"direct"}, async () => response(bad));
     let rejected = false;

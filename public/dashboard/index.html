@@ -323,12 +323,20 @@
     </div>
   </template>
 
+  <template id="partialEventTemplate">
+    <li><b></b><time></time></li>
+  </template>
+
   <template id="searchFailureTemplate">
     <aside class="search-failure" role="alert">
       <div>
-        <b>Search failed</b>
+        <b data-error-title>Search failed</b>
         <p data-search-error></p>
         <small data-search-kept></small>
+        <details data-partial-results hidden>
+          <summary>Partial results (<span data-partial-count></span>)</summary>
+          <ul></ul>
+        </details>
       </div>
       <button type="button">Retry</button>
     </aside>
