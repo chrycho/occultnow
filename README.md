@@ -120,7 +120,7 @@ Home também usa templates no HTML, com seleção cronológica e preparação de
 valores separadas do preenchimento da interface. A atualização do contador não
 reconstrói a tela a cada segundo.
 
-Outras partes antigas, como a lista de eventos e as listas de sítios, ainda usam
+Outras partes antigas, como as listas de sítios, ainda usam
 HTML em strings no JavaScript. Sua migração deve acompanhar a manutenção dessas
 áreas, seguindo a mesma diretriz e preservando comportamento e aparência.
 Novos componentes devem nascer com essa separação, sem exigir frameworks ou
@@ -576,7 +576,7 @@ acessar todos os filtros e o botão de pesquisa.
 | Ordem da data | Dia/mês/ano, mês/dia/ano ou ISO | Dia/mês/ano |
 | Formato da hora | 24 ou 12 horas | 24 horas |
 | Unidades | Métricas ou imperiais | Métricas |
-| Atualização automática | Desativada ou a cada 1, 3, 6, 12 ou 24 horas | A cada 1 hora |
+| Atualização automática | Desativada ou a cada 1, 3, 6, 12 ou 24 horas | Desativada |
 
 Os rótulos de formato de data indicam a ordem dos componentes. Em várias telas,
 os modos dia/mês/ano e mês/dia/ano apresentam o mês abreviado em inglês; o modo
@@ -590,38 +590,34 @@ funcionamento depende do navegador.
 
 ### Atualização dos eventos
 
-O cabeçalho mostra o nome da página atual à esquerda (Overview, List, Search ou
-Your Events). O ícone **Menu** à direita abre as configurações. A barra permanente
-de sítio e data da busca foi removida. O sítio continua disponível no card da
-Home, na busca e nos detalhes locais. O instante da consulta permanece salvo
-internamente e é preservado quando uma atualização falha.
+O cabeçalho mostra o horário da última atualização completa. Quando os dias
+foram obtidos em horários diferentes, **Updated** usa a coleta mais antiga
+do conjunto. Repetir uma busca que usa o cache não renova esse horário.
 
-O Portal pode omitir eventos de dias posteriores em consultas geográficas de
-vários dias. Nos modos direto e proxy, a interface fixa o intervalo no início da
-busca e consulta dias UTC completos em lotes de até dois dias simultâneos.
-Cada dia possui paginação própria. A lista inclui somente instantes a partir
-do início escolhido e anteriores ao fim, sem duplicar a meia-noite. Uma busca
-de 24 horas pode consultar dois dias e uma de 30 dias, até 31. O contador indica quantos dias UTC foram consultados. A API Python
-continua aceitando consultas individuais por intervalo.
+**Search Events** aproveita resultados recentes para os mesmos dias UTC, local
+e filtros. **Refresh** ignora os caches de predições do navegador e do proxy
+para consultar novamente o intervalo escolhido. **Cancel** interrompe a busca
+no navegador e restaura a lista completa anterior. Iniciar outra busca ou trocar
+o sítio também interrompe a anterior. O servidor pode terminar o processamento
+de requisições já enviadas.
 
-Cada busca consulta o intervalo completo e substitui a lista anterior quando
-concluída com sucesso. Não há atualização incremental baseada na data do último
-evento. Se o evento selecionado continuar presente numa repetição da mesma busca,
-a seleção é preservada pelo identificador.
+Nos modos direto e proxy, a interface fixa o intervalo no início da busca.
+Consulta um dia UTC por vez e aguarda todas as páginas desse dia antes de
+pedir o seguinte. Uma janela de 24 horas pode abranger dois dias UTC, e uma
+de 30 dias pode abranger 31. A lista inclui eventos a partir do início
+escolhido e anteriores ao fim, sem duplicar a meia-noite.
 
-Na abertura da página:
+Durante a busca manual, a barra de progresso mostra os dias consultados.
+A lista recebe os eventos de cada dia completo e já permite abrir detalhes
+e ordenar os resultados. Apenas a conclusão do período inteiro grava um novo
+snapshot, inclusive se a lista estiver vazia.
 
-1. A aplicação restaura preferências, locais e tema.
-2. Se houver um snapshot não vazio, mostra os eventos armazenados.
-3. Se esse snapshot for de outro dia no fuso configurado, ou não tiver data de
-   sincronização, inicia uma atualização em segundo plano.
-4. Sem snapshot restaurável, tenta buscar eventos, desde que existam coordenadas.
-5. Enquanto a página estiver aberta, usa o intervalo de atualização configurado.
-
-Desativar a atualização automática desliga o temporizador. Isso não impede uma
-busca manual nem a atualização de abertura de um snapshot de outro dia. Um
-snapshot vazio não é restaurado como uma busca já concluída e leva a uma nova
-tentativa na abertura.
+A atualização automática começa desativada. Preferências já salvas são
+preservadas. Com **Off**, reabrir a aplicação restaura a última lista sem
+iniciar consultas. Com um intervalo ativo, a aplicação atualiza em segundo
+plano se o snapshot estiver ausente ou for de outro dia, e volta a consultar
+o Portal no intervalo configurado. Essas atualizações preservam a lista
+visível até terminar e não interrompem uma busca em andamento.
 
 Os temporizadores dependem da execução da página pelo navegador. Não há serviço
 de atualização permanente com a aplicação fechada. O evento de retorno da conexão
@@ -743,29 +739,24 @@ uma lista sem paginação ou uma resposta com `data` contendo uma lista.
 
 Não há teto global de eventos nem de páginas na busca. Intervalos com muitos
 resultados podem demorar e consumir mais memória no servidor e no navegador.
-A interface recebe o resultado somente depois que todas as páginas terminam;
-não há indicador de progresso por página nem cancelamento de busca na interface.
+O navegador mostra os resultados à medida que conclui a paginação de cada dia.
 
 ### Cache e tempos de espera
 
-O servidor mantém em memória respostas completas por até 10 minutos, usando a URL
-remota da busca como chave. O cache é compartilhado entre as threads do processo,
-protegido por um lock no acesso ao dicionário, e desaparece ao encerrar o servidor.
+Cada dia completo de predições pode ser reutilizado por três horas. A chave
+considera o modo, a origem do proxy, as coordenadas, os filtros e a data UTC.
+No navegador são mantidos até 64 dias em memória e, quando disponível, em
+`sessionStorage`. Os dados da sessão podem incluir as coordenadas de busca.
+No servidor as respostas são compartilhadas dentro do processo, com até 32
+entradas de predições, detalhes e trajetórias somadas. O horário de coleta
+`fetchedAt` é expresso em milissegundos desde a época Unix. O parâmetro
+`refresh=1` na busca do proxy força uma nova consulta.
 
-Períodos relativos incluem o instante exato da consulta na URL. Por isso,
-repetições desses períodos geralmente produzem chaves diferentes e não reaproveitam
-o cache. Buscas personalizadas idênticas podem reutilizá-lo.
-
-Cada requisição remota usa timeout de 45 segundos. Não há limite de tempo global
-para a soma das páginas. Se uma consulta diária retornar HTTP 504 ou um erro de gateway 502 transitório, o navegador
-aguarda o fim do par e tenta novamente só o dia que falhou, uma vez. Se persistir,
-a busca continua nos demais dias, exceto quando as duas datas de um lote falham
-mesmo após a repetição. A tela informa as datas UTC afetadas e oferece **Partial
-results** com nomes e horários dos eventos dos dias completos. Essa prévia não
-substitui a lista anterior nem entra no snapshot. **Retry** com os mesmos filtros reaproveita até 32 dias
-completos por até 10 minutos na mesma sessão. A lista só muda quando todos os dias
-forem recebidos. O cache do servidor mantém até 32 entradas e descarta
-as vencidas na próxima gravação.
+Cada requisição remota usa timeout de 45 segundos. Falhas 504 e erros de
+gateway 502 transitórios permitem uma nova tentativa do dia. Após dois dias
+consecutivos com falhas persistentes, a busca para. A tela informa as datas
+afetadas e oferece **Partial results** para os dias completos. Essa prévia não
+substitui o snapshot. **Retry** reutiliza os dias ainda válidos.
 
 Os dados individuais de cada evento e sua trajetória também usam cache de
 10 minutos no servidor, em entradas independentes da busca paginada. O servidor

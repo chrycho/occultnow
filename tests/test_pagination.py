@@ -95,6 +95,20 @@ class PaginationTests(unittest.TestCase):
         self.assertEqual(result, again)
         request.assert_called_once()
 
+    def test_prediction_expiration_and_manual_refresh(self):
+        query = "latitude=-23&longitude=-46&date_from=2027-06-15&date_to=2027-06-15"
+        with patch.object(server.time, "time") as clock, patch.object(server, "get_json") as remote:
+            remote.side_effect = [[event(i)] for i in range(3)]
+            for elapsed, suffix, expected, hit in [
+                (0, "", 0, False), (10799, "", 0, True), (10800, "", 1, False),
+                (10801, "&refresh=1", 2, False), (10802, "", 2, True),
+            ]:
+                clock.return_value = elapsed
+                result, status = server.api_response("/api/events", query + suffix)
+                self.assertEqual(status, 200)
+                self.assertEqual((result["events"][0]["id"], result["cached"]), (expected, hit))
+            self.assertEqual(remote.call_count, 3)
+
     def test_http_endpoint_returns_all_pages_and_metadata(self):
         handler = object.__new__(server.Handler)
         handler.path = "/api/events?" + urlsplit(self.url).query

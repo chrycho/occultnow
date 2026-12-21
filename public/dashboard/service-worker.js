@@ -1,6 +1,6 @@
 // Cada instalação gerencia apenas o cache da sua subpasta.
 const prefix = "occultnow:" + self.registration.scope + ":";
-const version = prefix + "v1";
+const version = prefix + "v2";
 const assets = [
   "index.html", "styles.css", "config.js", "api.js", "app.js", "manifest.webmanifest",
   "icons/192.png", "icons/512.png", "vendor/material-icons/MaterialIcons-Regular.ttf",

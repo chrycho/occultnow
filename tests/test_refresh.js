@@ -4,7 +4,7 @@ const GLib = imports.gi.GLib;
 const ByteArray = imports.byteArray;
 const Mainloop = imports.mainloop;
 const source = ByteArray.toString(GLib.file_get_contents('public/dashboard/app.js')[1]);
-const start = source.indexOf('  async function refreshEvents(');
+const start = source.indexOf('  function cancelSearch(');
 const end = source.indexOf('  // Mantém a tela ligada', start);
 const refreshSource = source.slice(start, end).trim();
 
@@ -34,6 +34,8 @@ async function run() {
     };
     const context = {
         state, URLSearchParams: SearchParams,
+        AbortController: class { constructor() { this.signal = {aborted: false}; } abort() { this.signal.aborted = true; } },
+        updateSearchControls() {},
         searchCoordinates: () => ({latitude: -23, longitude: -46}),
         $: () => ({value: '', checked: true}), toKm: value => value,
         current: () => state.events[state.event],
@@ -48,7 +50,7 @@ async function run() {
         console: {warn() {}},
     };
     context.api = new Function('URLSearchParams', ByteArray.toString(GLib.file_get_contents('public/dashboard/api.js')[1]) + '\nreturn createApi;')(SearchParams)({}, context.fetch);
-    const refresh = new Function('context', `with (context) { return (${refreshSource}); }`)(context);
+    const refresh = new Function('context', `with (context) { ${refreshSource}; return refreshEvents; }`)(context);
 
     await refresh();
     assert(state.events.length === 2 && state.events[0].id === 'a', 'Replaces an old partial snapshot');
@@ -57,34 +59,50 @@ async function run() {
 
     state.event = 1;
     response = {ok: true, json: async () => ({events: [{id: 'new'}, {id: 'b'}, {id: 'revised'}]})};
-    await refresh(true);
+    await refresh({refresh:true});
     assert(state.events.length === 3 && state.events[0].id === 'new', 'Refresh replaces results, including earlier additions');
     assert(context.current().id === 'b', 'Preserves the selected event when still present');
     assert(!requests[2].includes('after='), 'Repeated searches do not use a timestamp cursor');
 
     const saved = state.events;
     response = {ok: false, json: async () => ({error: 'Page 2 failed'})};
-    await refresh();
+    await refresh({refresh:true});
     assert(state.events === saved && state.dataStatus === 'saved', 'A failed page keeps the previous results');
     assert(state.searchStatus === 'failed' && state.searchError === 'Page 2 failed', 'Keeps the actual server error for the failure notice');
 
     const savedSync = state.lastSync;
     response = {ok: true, json: async () => ({results: []})};
-    await refresh();
+    await refresh({refresh:true});
     assert(state.events === saved && state.lastSync === savedSync, 'Malformed response does not erase valid results or search time');
     assert(state.searchStatus === 'failed' && state.searchError.includes('Invalid event response'), 'Malformed response is an error, not an empty search');
 
     response = {ok: true, json: async () => ({events: []})};
-    await refresh();
+    await refresh({refresh:true});
     assert(state.events.length === 0 && state.dataStatus === 'live', 'Zero real matches do not become demo events');
     assert(state.loading === false, 'Loading completes');
     assert(state.searchStatus === 'ready' && state.searchError === '', 'A successful retry clears the error');
 
     response = {ok: false, json: async () => ({error: 'Remote service timed out'})};
-    await refresh();
+    await refresh({refresh:true});
     assert(state.events.length === 0 && state.dataStatus === 'error' && state.searchError === 'Remote service timed out', 'Timeout shows the error without fabricated events');
-    await refresh();
+    await refresh({refresh:true});
     assert(state.events.length === 0 && state.searchStatus === 'failed', 'Repeated failures leave the list empty');
+    let release, firstSignal;
+    context.api = {searchEvents: (query, progress, {signal}) => {
+        if (!firstSignal) {
+            firstSignal = signal;
+            return new Promise(resolve => { release = resolve; });
+        }
+        return Promise.resolve({events: [{id: "newest"}], fetchedAt: Date.now()});
+    }};
+    const earlier = refresh();
+    state.periodPreset = "next24h";
+    await refresh();
+    assert(firstSignal.aborted, "Changing the search aborts the previous request");
+    release({events: [{id: "stale"}], fetchedAt: Date.now()});
+    await earlier;
+    assert(state.events[0].id === "newest" && state.lastQueryKey.includes("next24h"),
+        "Late results cannot overwrite the new search");
     print('PASS: refresh replacement, future dates, selection, failure preservation, and empty results');
 }
 

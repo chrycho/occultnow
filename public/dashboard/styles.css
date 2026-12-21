@@ -1714,6 +1714,20 @@ button {
     align-content: start;
 }
 
+#preferencesMain.active {
+    min-height: calc(100dvh - 70px - env(safe-area-inset-top));
+    display: flex;
+    flex-direction: column;
+}
+
+.app-version {
+    margin-top: auto;
+    padding: 20px var(--page-gutter) max(20px, env(safe-area-inset-bottom));
+    color: var(--muted);
+    font-size: var(--font-2xs);
+    text-align: center;
+}
+
 .preferences-page:not(#preferencesMain) {
     gap: 14px;
     padding: 25px 20px
@@ -2758,3 +2772,35 @@ button {
     cursor: pointer
 }
 .home-view .search-failure { margin-bottom: 0 }
+
+/* A barra de progresso ocupa uma linha apenas durante a busca. */
+.statusbar { flex-wrap: wrap }
+.page-heading { flex: 1; min-width: 0 }
+#lastUpdate {
+    display: block;
+    font-size: var(--font-2xs);
+    color: var(--muted);
+    margin-top: 3px;
+}
+.search-action {
+    border: 1px solid var(--accent-border);
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--mint);
+    padding: 0 12px;
+    min-height: 38px;
+    font-size: var(--font-sm);
+    cursor: pointer;
+}
+.search-action:disabled { opacity: .5; cursor: default }
+#progressBar:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-basis: 100%;
+    padding: 4px 0 8px;
+    color: var(--mint);
+    font-size: var(--font-xs);
+}
+#searchMeter { flex: 1; min-width: 30px; height: 6px; accent-color: var(--mint) }
+.events-content { display: contents }

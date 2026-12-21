@@ -13,6 +13,7 @@ ROOT=Path(__file__).resolve().parent
 STATIC_DIR=ROOT/"public"/"dashboard"
 API_URL="https://solarsystem.linea.org.br/api/occultations/"
 CACHE_SECONDS=10*60
+PREDICTION_CACHE_SECONDS=3*60*60
 
 # Cache compartilhado entre as threads para reduzir chamadas às APIs externas.
 _cache:dict[str,tuple[float,dict[str,Any]]]={}
@@ -176,21 +177,28 @@ def get_all_events(url):
             raise PaginationError("Remote pagination exceeds the result count; please retry the search")
         page=next_page
 
-# Reutiliza respostas recentes durante CACHE_SECONDS.
-def cached(url,loader):
-    now=time.time()
+# Cada entrada guarda o vencimento. Falhas não substituem resultados completos.
+def cached(url, loader, *, refresh=False):
+    now = time.time()
     with _lock:
-        found=_cache.get(url)
-        if found and now-found[0]<CACHE_SECONDS:return found[1],True
-    value=loader(url)
+        found = _cache.get(url)
+        if not refresh and found and now < found[0]:
+            return found[1], True
+    value = loader(url)
+    ttl = CACHE_SECONDS
+    if loader is get_all_events:
+        ttl = PREDICTION_CACHE_SECONDS
+        value = {**value, "fetchedAt": int(now * 1000)}
     with _lock:
-        for key, (created, _) in list(_cache.items()):
-            if now - created >= CACHE_SECONDS:
+        for key, (expires, _) in list(_cache.items()):
+            if now >= expires:
                 del _cache[key]
+        _cache.pop(url, None)
         if len(_cache) >= 32:
             del _cache[next(iter(_cache))]
-        _cache[url] = (now, value)
-    return value,False
+        _cache[url] = (now + ttl, value)
+    return value, False
+
 
 def api_response(path, query):
     """Rotas comuns ao servidor local e à aplicação WSGI."""
@@ -198,8 +206,9 @@ def api_response(path, query):
         if path == "/api/health":
             return {"ok": True}, HTTPStatus.OK
         if path == "/api/events":
-            url = event_url(urllib.parse.parse_qs(query))
-            payload, hit = cached(url, get_all_events)
+            params = urllib.parse.parse_qs(query)
+            url = event_url(params)
+            payload, hit = cached(url, get_all_events, refresh=params.get("refresh") == ["1"])
         else:
             match = re.fullmatch(r"/api/events/([^/]+)(/paths)?", path)
             if not match:

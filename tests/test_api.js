@@ -27,6 +27,7 @@ async function run() {
   for (const [method, arg] of [["searchEvents", query], ["getEventDetails", fixture.event.id], ["getEventPaths", fixture.event.id]]) {
     const a = await proxy[method](arg), b = await direct[method](arg);
     if (method === "searchEvents") check(a.events.length === 2, "Both results within the interval");
+    if (method === "searchEvents") { delete a.fetchedAt; delete b.fetchedAt; }
     check(JSON.stringify(a, sorted) === JSON.stringify(b, sorted), method + " differs from proxy");
   }
   check(calls.length === 4, "Expected two pages for each UTC day");
@@ -73,7 +74,9 @@ async function run() {
   check(attempts.length === 4 && attempts[3] === failedDate && resumed.events.length === 1,
     "Resume without reloading the successful day or duplicating events");
   await resumable.searchEvents(query);
-  check(attempts.length === 6, "A successful search clears recovery data");
+  check(attempts.length === 4, "Complete days remain cached after success");
+  await resumable.searchEvents(query, null, {refresh:true});
+  check(attempts.length === 6, "Explicit refresh bypasses saved days");
   let n = 0;
   const transient = createApi({}, async () => ++n === 1 ? timeout : response({ events: [fixture.event] }));
   check((await transient.searchEvents(query)).events.length === 1 && n === 3, "Transient timeout recovers automatically");
@@ -94,6 +97,32 @@ async function run() {
   const complete = await partial.searchEvents(week);
   check(complete.count === 8 && requested.length === 10 && requested.at(-1) === "2026-03-02",
     "Only the missing date should be fetched when resuming");
+  const extended = new Params({...fixture.query, timezone: "UTC", date_from: "2026-03-01", date_to: "2026-03-09"});
+  const more = await partial.searchEvents(extended);
+  check(more.count === 9 && requested.length === 11, "Extending a period fetches only new days");
+  extended.set("radius", "333");
+  await partial.searchEvents(extended);
+  check(requested.length === 20, "A filter change must isolate cached dates");
+  let active = 0, peak = 0, sent = 0;
+  const sequential = createApi({}, async url => {
+    peak = Math.max(peak, ++active);
+    sent++;
+    await Promise.resolve();
+    active--;
+    return response({events: [{date_time: JSON.parse(url.split("?")[1]).date_from+"T12:00:00Z"}]});
+  });
+  const progress = [];
+  const signal = {aborted:false};
+  let cancelled = false;
+  try {
+    await sequential.searchEvents(week, (done, total, retry, rows) => {
+      if (rows?.length) progress.push(rows[0].date_time);
+      if (done === 3) signal.aborted = true;
+    }, {signal});
+  } catch (e) { cancelled = e.message === "Cancelled"; }
+  check(cancelled && sent === 3 && progress.length === 3 && peak === 1, "One request at a time and no new days after cancellation");
+  const recovered = await sequential.searchEvents(week);
+  check(sent === 8 && recovered.count === 8, "Reuse completed days after cancellation");
   for (const bad of [{ results: [], count: 2 }, { results: [{}], next: 1 }, { results: [], pageParam: 3 }]) {
     const api = createApi({mode:"direct"}, async () => response(bad));
     let rejected = false;

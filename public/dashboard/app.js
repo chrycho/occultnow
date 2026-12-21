@@ -26,7 +26,8 @@
     listSort: "date",
     detailsMode: "local",
     detailsSheetOpen: false,
-    autoRefreshHours: 1,
+    autoRefreshHours: 0,
+    activeSearch: null,
     locations: [],
     activeLocationId: null,
     editingLocationId: null,
@@ -78,12 +79,12 @@
   // Resume os filtros aplicados sem ocupar espaço vertical na lista.
   function activeFilterChips() {
     const unit = state.unitSystem === "imperial" ? "mi" : "km";
-    const chips = [`G mag ≤ ${esc($("magnitude").value)}`, $("nightside").checked ? "Night-side only" : "Any local time", `Radius ≤ ${esc($("radius").value)} ${unit}`, `Uncert. ≤ ${esc($("uncertainty").value)} ${unit}`];
-    if ($("magnitudeDrop").value) chips.push(`Mag drop ≥ ${esc($("magnitudeDrop").value)}`);
-    if ($("eventDuration").value) chips.push(`Duration ≥ ${esc($("eventDuration").value)} s`);
-    if ($("diameterMin").value) chips.push(`Diameter ≥ ${esc($("diameterMin").value)} km`);
-    if ($("diameterMax").value) chips.push(`Diameter ≤ ${esc($("diameterMax").value)} km`);
-    return chips.map(label => `<span class="filter-chip">${label}</span>`).join("");
+    const chips = [`G mag ≤ ${$("magnitude").value}`, $("nightside").checked ? "Night-side only" : "Any local time", `Radius ≤ ${$("radius").value} ${unit}`, `Uncert. ≤ ${$("uncertainty").value} ${unit}`];
+    if ($("magnitudeDrop").value) chips.push(`Mag drop ≥ ${$("magnitudeDrop").value}`);
+    if ($("eventDuration").value) chips.push(`Duration ≥ ${$("eventDuration").value} s`);
+    if ($("diameterMin").value) chips.push(`Diameter ≥ ${$("diameterMin").value} km`);
+    if ($("diameterMax").value) chips.push(`Diameter ≤ ${$("diameterMax").value} km`);
+    return chips;
   }
 
   // Ordena somente a apresentação, preservando o índice original de cada evento.
@@ -199,7 +200,7 @@
   // Gera a contagem regressiva e o texto da última sincronização.
 
   function homeSearchStatus(now = Date.now()) {
-    if (state.searchStatus === "searching") return { text: "Searching…", kind: "searching" };
+    if (state.searchStatus === "searching") return { text: state.events !== state.activeSearch?.previous && state.events.length ? "Partial results · Searching…" : "Searching…", kind: "searching" };
     if (state.searchStatus === "failed") return { text: state.events.length ? "Update failed · Showing previous results" : "Search failed", kind: "warning" };
     if (!state.lastSync || !Number.isFinite(new Date(state.lastSync).getTime())) return { text: "No search yet", kind: "idle" };
     const zone = displayZone();
@@ -289,6 +290,7 @@
     clearTimeout(detailsSheetCloseTimer);
     const origin = trigger || document.activeElement;
     state.event = index;
+    if (state.activeSearch) state.activeSearch.selectionChanged = true;
     state.detailsMode = "local";
     state.detailsSheetOpen = true;
     detailsSheetSession = {
@@ -621,11 +623,71 @@
     }
     notice.querySelector("[data-search-kept]").textContent = state.events.length
       ? "Previous results have been kept." : "Tap Retry to finish the search.";
-    notice.querySelector("button").onclick = () => refreshEvents(true);
+    notice.querySelector("button").onclick = () => refreshEvents();
     return notice;
   }
 
+  function updateSearchControls() {
+    const running = state.searchStatus === "searching";
+    $("searchAction").textContent = running ? "Cancel" : "Refresh";
+    $("searchAction").disabled = !running && !activeLocation();
+    $("lastUpdate").textContent = state.lastSync
+      ? `Updated ${displayDate(state.lastSync)} · ${fmtTime(state.lastSync, displayZone())} ${timeLabel()}`
+      : "No updates yet";
+    $("progressBar").hidden = !running;
+    $("progressText").textContent = state.searchProgress;
+    $("searchMeter").max = state.totalDays || 1;
+    $("searchMeter").value = state.doneDays || 0;
+  }
+
+  function eventRow({event, index}) {
+    const row = cloneTemplate("eventRowTemplate");
+    row.dataset.event = index;
+    row.classList.toggle("selected", index === state.event);
+    row.querySelector("[data-date]").textContent = displayDate(event.date_time);
+    row.querySelector("b").textContent = event.name ?? "—";
+    row.querySelector(".time span").textContent = fmtTime(event.date_time, displayZone());
+    row.querySelector(".time small").textContent = timeLabel();
+    row.querySelector("[data-mag]").textContent = "G " + measured(event.g_star, 1);
+    row.querySelector("[data-drop]").textContent = "DROP " + measured(event.magnitude_drop, 1);
+    row.querySelector("[data-duration]").textContent = measured(event.event_duration, 2, "s");
+    row.onclick = () => openEventDetails(index, row);
+    return row;
+  }
+
+  function renderList() {
+    const view = cloneTemplate("eventsTemplate");
+    view.querySelector("[data-period]").textContent = `${periodLabel()} · ${timeLabel()}`;
+    for (const label of activeFilterChips()) {
+      const chip = cloneTemplate("filterChipTemplate");
+      chip.textContent = label;
+      view.querySelector(".active-filters").append(chip);
+    }
+    const sort = view.querySelector("#sortEventsButton");
+    const labels = { date: "DATE", magnitude: "STAR MAG", drop: "MAG DROP", duration: "DURATION" };
+    sort.querySelector("b").textContent = labels[state.listSort];
+    sort.onclick = () => {
+      const modes = Object.keys(labels);
+      state.listSort = modes[(modes.indexOf(state.listSort) + 1) % modes.length];
+      save();
+      render();
+    };
+    const list = view.querySelector(".event-list");
+    for (const entry of sortedEvents()) list.append(eventRow(entry));
+    const restoredScroll = listScrollToRestore;
+    listScrollToRestore = null;
+    $("view").replaceChildren(view);
+    if (state.searchStatus === "failed") $("view").prepend(createSearchFailureNotice());
+    if (restoredScroll !== null) list.scrollTop = restoredScroll;
+    requestAnimationFrame(() => {
+      if (!list.isConnected || state.detailsSheetOpen || restoredScroll !== null) return;
+      const selected = list.querySelector(".selected");
+      if (selected) list.scrollTop += selected.getBoundingClientRect().top - list.getBoundingClientRect().top - (list.clientHeight - selected.offsetHeight) / 2;
+    });
+  }
+
   function render() {
+    updateSearchControls();
     updateSearchLocationLabel();
     updateBottomNavigation();
     if (state.detailsSheetOpen) {
@@ -649,7 +711,6 @@
     if (state.loading) {
       const loader = cloneTemplate("searchLoadingTemplate");
       loader.querySelector("[data-site]").textContent = searchLocationName();
-      loader.querySelector("[data-progress]").textContent = state.searchProgress;
       $("view").replaceChildren(loader);
       return;
     }
@@ -660,31 +721,15 @@
       $("view").replaceChildren(createSearchFailureNotice()); return;
     }
     if (!e) {
-      $("view").innerHTML = `<div class="empty"><b>No events found</b><span>No occultations match the filters for ${periodLabel().toLowerCase()}. Tap Search below to choose a date or widen the filters.</span></div>`; return
+      const empty = cloneTemplate("noEventsTemplate");
+      if (!state.lastSync) empty.querySelector("b").textContent = "No search yet";
+      empty.querySelector("span").textContent = state.lastSync
+        ? `No occultations match the filters for ${periodLabel().toLowerCase()}. Tap Search below to choose a date or widen the filters.`
+        : "Tap Search to choose a location and a period.";
+      $("view").replaceChildren(empty);
+      return;
     }
-    if (state.view === "events") {
-      const restoredScroll = listScrollToRestore;
-      listScrollToRestore = null;
-      const sortLabels = { date: "DATE", magnitude: "STAR MAG", drop: "MAG DROP", duration: "DURATION" };
-      const rows = sortedEvents().map(({ event: x, index: i }) => `<button class="event-row ${i === state.event ? "selected" : ""}" data-event="${i}"><small>${displayDate(x.date_time)}</small><b>${esc(x.name)}</b><span class="time">${fmtTime(x.date_time, displayZone())}<small> ${timeLabel()}</small></span><span class="meta"><i>G ${num(x.g_star)}</i><i>DROP ${num(x.magnitude_drop)}</i><i>${num(x.event_duration, 2)} s</i></span></button>`).join("");
-      $("view").innerHTML = `<div class="events-head"><div><span class="eyebrow">${periodLabel()} · ${timeLabel()}</span><h1>Predicted events</h1></div><div class="events-head-actions"><button id="sortEventsButton" class="sort-events-button" aria-label="Change event sorting" title="Change event sorting"><i class="material-icons">sort</i><b>${sortLabels[state.listSort]}</b></button></div></div><div class="active-filters" aria-label="Active filters">${activeFilterChips()}</div><div class="event-list">${rows}</div>`;
-      if (state.searchStatus === "failed") $("view").prepend(createSearchFailureNotice());
-      if (restoredScroll !== null) $("view").querySelector(".event-list").scrollTop = restoredScroll;
-      requestAnimationFrame(() => {
-        if (state.detailsSheetOpen || state.view !== "events") return;
-        const list = document.querySelector(".event-list"), selected = list?.querySelector(".event-row.selected");
-        if (list && restoredScroll !== null) { list.scrollTop = restoredScroll; return }
-        if (!list || !selected) return;
-        const listBox = list.getBoundingClientRect(), selectedBox = selected.getBoundingClientRect();
-        list.scrollTop += selectedBox.top - listBox.top - (listBox.height - selectedBox.height) / 2;
-      });
-      $("sortEventsButton").onclick = () => { const modes = ["date", "magnitude", "drop", "duration"]; state.listSort = modes[(modes.indexOf(state.listSort) + 1) % modes.length]; save(); render() };
-      document.querySelectorAll("[data-event]").forEach(button => {
-        button.setAttribute("aria-haspopup", "dialog");
-        button.setAttribute("aria-controls", "eventDetailsSheet");
-        button.onclick = () => openEventDetails(Number(button.dataset.event), button);
-      }); return;
-    }
+    if (state.view === "events") { renderList(); return; }
     if (state.view === "event") {
       renderEventDetails(e); return;
     }
@@ -710,6 +755,7 @@
 
   // Mantém a última resposta disponível para reabrir o aplicativo sem consultar a API.
   function saveSnapshot() {
+    if (state.activeSearch) return;
     try { localStorage.setItem("occ-phone-snapshot", JSON.stringify({ events: state.events, event: state.event, lastSync: state.lastSync, lastQueryKey: state.lastQueryKey })) } catch (error) { console.warn("Could not save the event snapshot", error) }
   }
 
@@ -717,7 +763,7 @@
   function restoreSnapshot() {
     try {
       const snapshot = JSON.parse(localStorage.getItem("occ-phone-snapshot"));
-      if (!snapshot || !Array.isArray(snapshot.events) || !snapshot.events.length) return false;
+      if (!snapshot || !Array.isArray(snapshot.events) || (!snapshot.events.length && !snapshot.lastSync)) return false;
       if (snapshot.events.some(event => String(event.id).startsWith("demo-"))) {
         localStorage.removeItem("occ-phone-snapshot");
         return false;
@@ -742,7 +788,7 @@
         state.periodPreset = ["next24h", "nextweek", "nextmonth", "custom"].includes(s.periodPreset) ? s.periodPreset : "next24h"; state.searchStartDate = s.searchStartDate || ""; state.searchEndDate = s.searchEndDate || "";
         state.dateFormat = ["dmy", "mdy", "iso"].includes(s.dateFormat) ? s.dateFormat : "dmy";
         state.listSort = ["date", "magnitude", "drop", "duration"].includes(s.listSort) ? s.listSort : "date";
-        state.autoRefreshHours = [0, 1, 3, 6, 12, 24].includes(Number(s.autoRefreshHours)) ? Number(s.autoRefreshHours) : 1;
+        state.autoRefreshHours = [0, 1, 3, 6, 12, 24].includes(Number(s.autoRefreshHours)) ? Number(s.autoRefreshHours) : 0;
         state.locationChangePending = s.locationChangePending === true;
         ["magnitude", "magnitudeDrop", "eventDuration", "diameterMin", "diameterMax"].forEach(k => { if (s[k] != null) $(k).value = s[k] });
         state.locations = Array.isArray(s.locations) ? s.locations.map(normalizeLocation).filter(Boolean) : [];
@@ -791,7 +837,7 @@
 
   function scheduleAutoRefresh() {
     if (refreshTimer) clearInterval(refreshTimer);
-    refreshTimer = state.autoRefreshHours > 0 ? setInterval(() => refreshEvents(true), state.autoRefreshHours * 60 * 60 * 1000) : null;
+    refreshTimer = state.autoRefreshHours > 0 ? setInterval(() => refreshEvents({ background: true, refresh: true }), state.autoRefreshHours * 60 * 60 * 1000) : null;
   }
 
   function setAutoRefresh(hours) {
@@ -916,6 +962,7 @@
   }
 
   function syncActiveLocationToSearch() {
+    if (state.activeSearch) cancelSearch(false);
     state.timeZone = activeLocation()?.timeZone || DEVICE_TIME_ZONE;
     updateSearchLocationUI()
   }
@@ -1069,52 +1116,98 @@
     return location ? { latitude: location.latitude, longitude: location.longitude } : null
   }
 
-  // Consulta o intervalo completo; o servidor reúne todas as páginas antes de responder.
-  async function refreshEvents(force = false, background = false) {
-    if (background && state.searchStatus === "searching") return;
+  // Consulta o intervalo completo; somente a resposta final substitui o snapshot.
+  function cancelSearch(notify = true) {
+    const search = state.activeSearch;
+    if (!search) return;
+    state.activeSearch = null;
+    search.controller.abort();
+    state.events = search.previous;
+    state.event = search.previousIndex;
+    state.searchStatus = state.lastSync ? "ready" : "idle";
+    state.loading = false;
+    if (notify) {
+      render();
+      showToast("Search cancelled");
+    }
+  }
+
+  async function refreshEvents({ background = false, refresh = false } = {}) {
+    if (background && state.activeSearch) return;
+    cancelSearch(false);
     const loc = searchCoordinates();
-    if (!loc) { state.searchStatus = "idle"; state.loading = false; state.dataStatus = state.events.length ? "saved" : "idle"; setConnection("idle", "Location required", "Enter valid coordinates"); if (!force) showToast("Choose an observation location before searching."); saveSnapshot(); render(); return }
-    const search = state.activeSearch = Symbol();
+    if (!loc) { state.loading = false; render(); return; }
+    const search = {
+      controller: new AbortController(), previous: state.events, previousIndex: state.event,
+    };
+    state.activeSearch = search;
     state.partialEvents = [];
     state.searchStatus = "searching";
     state.searchProgress = "";
+    state.doneDays = state.totalDays = 0;
     state.searchError = "";
-    if (!background) state.loading = true;
-    setStatus("searching", background ? "Updating saved events in the background" : "Searching for events");
+    state.loading = !background;
+    setStatus("searching", "Searching for events");
     render();
     try {
-      setStatus("searching", "Searching for events");
       const q = new URLSearchParams({ latitude: loc.latitude, longitude: loc.longitude, timezone: state.timeZone, radius: toKm($("radius").value), magnitude: $("magnitude").value, uncertainty: toKm($("uncertainty").value), magnitude_drop: $("magnitudeDrop").value, event_duration: $("eventDuration").value, diameter_min: $("diameterMin").value, diameter_max: $("diameterMax").value, nightside: $("nightside").checked, limit: "50" });
       if (state.periodPreset === "custom") { q.set("date_from", state.searchStartDate); q.set("date_to", state.searchEndDate) } else q.set("period", state.periodPreset);
       const queryKey = `details-v2:${q.toString()}`;
       const selectedId = queryKey === state.lastQueryKey ? current()?.id : null;
-      const p = await api.searchEvents(q, (done, total, retryDate) => {
-        if (state.activeSearch !== search || background) return;
+      const preview = [];
+      const p = await api.searchEvents(q, (done, total, retryDate, added) => {
+        if (state.activeSearch !== search) return;
+        state.doneDays = done;
+        state.totalDays = total;
         state.searchProgress = retryDate
           ? `Retrying ${retryDate} UTC…`
           : `${done} of ${total} UTC days checked`;
-        const progress = $("view").querySelector?.("[data-progress]");
-        if (progress) progress.textContent = state.searchProgress;
-      });
+        updateSearchControls();
+        if (background || !added?.length) return;
+        const first = !preview.length;
+        const start = preview.length;
+        for (const event of added) preview.push(event);
+        state.events = preview;
+        if (first) state.event = 0;
+        state.loading = false;
+        if (state.detailsSheetOpen) return;
+        const list = $("view").querySelector?.(".event-list");
+        if (!first && list && state.listSort === "date") {
+          added.forEach((event, i) => list.append(eventRow({event, index: start + i})));
+        } else {
+          if (!first && list) listScrollToRestore = list.scrollTop;
+          render();
+        }
+      }, { signal: search.controller.signal, refresh });
       if (state.activeSearch !== search) return;
-      const received = p.events;
-      state.events = received;
-      state.event = Math.max(0, state.events.findIndex(event => event.id === selectedId));
-      state.searchStatus = "ready"; state.lastQueryKey = queryKey; state.dataStatus = p.cached ? "cached" : "live"; state.lastSync = new Date().toISOString(); state.locationChangePending = false;
-      save(); updateSearchLocationUI();
-      setConnection("live", "Manual location", received.length ? `${received.length} events loaded · All pages received` : "No events match the search filters");
+      const selected = search.selectionChanged ? current()?.id : selectedId;
+      state.events = p.events;
+      state.event = Math.max(0, state.events.findIndex(event => event.id === selected));
+      state.searchStatus = "ready";
+      state.lastQueryKey = queryKey;
+      state.dataStatus = p.cached ? "cached" : "live";
+      state.lastSync = new Date(p.fetchedAt).toISOString();
+      state.locationChangePending = false;
+      save();
+      updateSearchLocationUI();
+      setConnection("live", "Manual location", `${p.count} events loaded`);
     } catch (err) {
       if (state.activeSearch !== search) return;
+      state.events = search.previous;
+      state.event = search.previousIndex;
       state.partialEvents = err.partialEvents || [];
       state.searchStatus = "failed";
       state.searchError = err.message || "Could not connect to the server.";
       state.dataStatus = state.events.length ? "saved" : "error";
-      setConnection(state.dataStatus, state.events.length ? "Using saved events · Update unavailable" : "Search failed", state.searchError);
+      setConnection(state.dataStatus, "Search failed", state.searchError);
       console.warn(err);
     } finally {
       if (state.activeSearch === search) {
-        if (!background) state.loading = false;
-        saveSnapshot();
+        state.activeSearch = null;
+        state.loading = false;
+        if (state.searchStatus === "ready") saveSnapshot();
+        const list = $("view").querySelector?.(".event-list");
+        if (list && !background) listScrollToRestore = list.scrollTop;
         render();
       }
     }
@@ -1234,7 +1327,19 @@
   $("next24hButton").onclick = () => setPeriod("next24h"); $("nextweekButton").onclick = () => setPeriod("nextweek"); $("nextmonthButton").onclick = () => { setPeriod("nextmonth"); showToast("A 30-day search can take several minutes.") };
   $("utcTimeButton").onclick = () => { state.timeMode = "UTC"; updateTimeButtons(); tick(); render(); save() }; $("localTimeButton").onclick = () => { state.timeMode = "LOCAL"; updateTimeButtons(); tick(); render(); save() };
   $("hour24Button").onclick = () => { state.hourFormat = "24h"; updateHourFormatButtons(); tick(); render(); save() }; $("hour12Button").onclick = () => { state.hourFormat = "12h"; updateHourFormatButtons(); tick(); render(); save() };
-  $("settingsForm").onsubmit = e => { e.preventDefault(); if (state.periodPreset === "custom") { updateCustomPeriod(); if (!state.searchStartDate || !state.searchEndDate || state.searchEndDate < state.searchStartDate) { $("dateHelp").textContent = "Choose a valid range with the end date on or after the start date."; return } } if ($("diameterMin").value && $("diameterMax").value && Number($("diameterMin").value) > Number($("diameterMax").value)) { showToast("Minimum diameter cannot exceed maximum diameter."); return } if (!searchCoordinates()) { showToast("Choose an observation location."); return } save(); closeDrawers(); state.view = "events"; refreshEvents() };
+  $("searchAction").onclick = () => {
+    if (state.activeSearch) { cancelSearch(); return; }
+    if (!state.activeLocationId) return;
+    if (!$("settingsForm").checkValidity()) {
+      state.view = "search";
+      render();
+      $("settingsForm").reportValidity();
+      return;
+    }
+    submitSearch(true);
+  };
+  $("settingsForm").onsubmit = e => { e.preventDefault(); submitSearch(false); };
+  function submitSearch(refresh) { if (state.periodPreset === "custom") { updateCustomPeriod(); if (!state.searchStartDate || !state.searchEndDate || state.searchEndDate < state.searchStartDate) { $("dateHelp").textContent = "Choose a valid range with the end date on or after the start date."; return } } if ($("diameterMin").value && $("diameterMax").value && Number($("diameterMin").value) > Number($("diameterMax").value)) { showToast("Minimum diameter cannot exceed maximum diameter."); return } if (!searchCoordinates()) { showToast("Choose an observation location."); return } save(); closeDrawers(); state.view = "events"; refreshEvents({ refresh }); }
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") requestWakeLock() });
   window.addEventListener("offline", () => { setStatus(state.events.length ? "saved" : "error", state.events.length ? "Offline; using saved event data" : "Offline with no saved event data"); render() });
   window.addEventListener("online", () => { setStatus(state.events.length ? "saved" : "idle", state.events.length ? "Connection restored; using saved event data" : "Connection restored; waiting for synchronization"); render() });
@@ -1244,8 +1349,8 @@
   // Inicialização da aplicação.
   populateTimeZoneOptions(); setTheme(document.documentElement.dataset.theme); tick(); setInterval(tick, 1000);
   restore(); scheduleAutoRefresh(); const hasSnapshot = restoreSnapshot(); requestWakeLock();
-  if (!hasSnapshot) refreshEvents();
-  else if (snapshotNeedsDailyRefresh()) refreshEvents(true, true);
+  state.loading = false;
+  if (state.autoRefreshHours && activeLocation() && (!hasSnapshot || snapshotNeedsDailyRefresh())) refreshEvents({ background: true });
   render();
 })();
 

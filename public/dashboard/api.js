@@ -94,8 +94,8 @@ async function searchLinea(query, read) {
 function createApi({ mode = "proxy", proxyOrigin = "" }, request = fetch) {
   if (!["proxy", "direct"].includes(mode)) throw new Error("Invalid API mode");
   const direct = mode === "direct";
-  async function read(url) {
-    const response = await request(url, { cache: "no-store" });
+  async function read(url, signal) {
+    const response = await request(url, { cache: "no-store", signal });
     if (!response.ok) {
       const error = await response.json().catch(() => null);
       const failure = new Error(error?.error || `HTTP ${response.status}`);
@@ -107,86 +107,119 @@ function createApi({ mode = "proxy", proxyOrigin = "" }, request = fetch) {
     return response.json();
   }
 
-  async function searchDay(query) {
-    if (direct) return searchLinea(query, read);
-    const data = await read(`${proxyOrigin}/api/events?${query}`);
+  async function searchDay(query, fetchDay) {
+    if (direct) return searchLinea(query, fetchDay);
+    const data = await fetchDay(`${proxyOrigin}/api/events?${query}`);
     if (!Array.isArray(data?.events)) throw new Error("Invalid event response from the server. Please retry the search.");
     return data;
   }
 
-  // Retenha apenas dias completos de uma busca interrompida nesta sessão.
-  // A chave inclui os filtros e a data UTC, sem reaproveitar outro sítio.
-  let interrupted = null;
+  const ttl = 3 * 60 * 60 * 1000;
+  const days = new Map();
+  const prefix = "occ-days-v1:" + mode + ":" + proxyOrigin + ":";
+  const indexKey = prefix + "index";
+  let index = [];
+  try {
+    const keys = JSON.parse(sessionStorage.getItem(indexKey));
+    if (Array.isArray(keys)) index = keys.filter(k => typeof k === "string" && k.startsWith(prefix));
+  } catch { /* O cache em memória funciona sem armazenamento persistente. */ }
 
-  async function searchEvents(query, onProgress) {
+  function cachedDay(key) {
+    let day = days.get(key);
+    if (!day) {
+      try { day = JSON.parse(sessionStorage.getItem(key)); } catch { return null; }
+    }
+    if (!day || !Number.isFinite(day.fetchedAt) || Date.now() - day.fetchedAt >= ttl ||
+        !Array.isArray(day.events) || day.events.some(e => !Number.isFinite(Date.parse(e?.date_time)))) return null;
+    return { ...day, cached: true };
+  }
+
+  function rememberDay(key, day) {
+    days.delete(key);
+    days.set(key, day);
+    if (days.size > 64) days.delete(days.keys().next().value);
+    try {
+      index = index.filter(k => k !== key);
+      sessionStorage.removeItem(key);
+      while (index.length >= 64) sessionStorage.removeItem(index.shift());
+      sessionStorage.setItem(key, JSON.stringify(day));
+      index.push(key);
+      sessionStorage.setItem(indexKey, JSON.stringify(index));
+    } catch { /* Uma quota cheia não invalida a busca. */ }
+  }
+
+  // Os limites do período são aplicados depois de recuperar cada dia UTC inteiro.
+  async function searchEvents(query, onProgress, { signal, refresh = false } = {}) {
     const { start, end } = searchInterval(query);
     if (!Number.isFinite(start) || !Number.isFinite(end)) throw new Error("Invalid date range");
     const firstDay = Math.floor(start / DAY_MS) * DAY_MS;
     const total = Math.ceil((end - firstDay) / DAY_MS);
-    const key = query.toString();
-    const completed = interrupted?.key === key ? interrupted.days : new Map();
-    const current = { key, days: completed };
-    interrupted = current;
-    const events = [];
-    let pages = 0, cached = true, done = 0;
-    const failures = [];
-
+    const events = [], failures = [];
+    let pages = 0, cached = true, done = 0, consecutiveFailures = 0;
+    let oldest = Infinity;
+    const check = () => {
+      if (signal?.aborted) throw signal.reason || new Error("Cancelled");
+    };
     async function loadDay(date) {
-      const saved = completed.get(date);
-      if (saved && Date.now() < saved.expires) return { ...saved.result, cached: true };
+      check();
       const params = new URLSearchParams(query);
       params.delete("period");
       params.set("timezone", "UTC");
       params.set("date_from", date);
       params.set("date_to", date);
-      const result = await searchDay(params);
+      const key = prefix + params.toString();
+      const saved = !refresh && cachedDay(key);
+      if (saved) return saved;
+      if (refresh && !direct) params.set("refresh", "1");
+      const result = await searchDay(params, url => {
+        check();
+        return read(url, signal);
+      });
+      check();
       if (result.events.some(event => !Number.isFinite(Date.parse(event?.date_time)))) {
         throw new Error("Invalid event date from server");
       }
-      if (completed.size >= 32) completed.delete(completed.keys().next().value);
-      completed.set(date, { result, expires: Date.now() + 600000 });
-      return result;
+      const day = { ...result, fetchedAt: result.fetchedAt ?? Date.now() };
+      rememberDay(key, day);
+      return day;
     }
 
-    // Termine o par antes de repetir, para não sobrecarregar o Portal.
-    onProgress?.(done, total);
-    for (let day = firstDay; day < end; day += 2 * DAY_MS) {
-      const batch = [day];
-      if (day + DAY_MS < end) batch.push(day + DAY_MS);
-      const dates = batch.map(t => new Date(t).toISOString().slice(0, 10));
-      const results = await Promise.allSettled(dates.map(async date => {
-        const result = await loadDay(date);
-        done++;
-        onProgress?.(done, total);
-        return result;
-      }));
-      const previousFailures = failures.length;
-      for (const [index, outcome] of results.entries()) {
-        const midnight = batch[index];
-        let result = outcome.value;
-        if (outcome.status === "rejected") {
-          if (!outcome.reason?.retryable) throw outcome.reason;
-          const date = dates[index];
-          onProgress?.(done, total, date);
-          try {
-            result = await loadDay(date);
-          } catch (error) {
-            if (!error.retryable) throw error;
-            failures.push({ date, status: error.status });
-            continue;
-          }
-          done++;
-          onProgress?.(done, total);
-        }
-        pages += result.pages ?? 1;
-        cached = cached && !!result.cached;
-        for (const event of result.events) {
-          const instant = Date.parse(event.date_time);
-          if (instant >= Math.max(start, midnight) && instant < Math.min(end, midnight + DAY_MS)) events.push(event);
+    check();
+    onProgress?.(0, total);
+    for (let midnight = firstDay; midnight < end; midnight += DAY_MS) {
+      const date = new Date(midnight).toISOString().slice(0, 10);
+      let result;
+      try {
+        result = await loadDay(date);
+      } catch (error) {
+        check();
+        if (!error.retryable) throw error;
+        onProgress?.(done, total, date);
+        try {
+          result = await loadDay(date);
+        } catch (retryError) {
+          check();
+          if (!retryError.retryable) throw retryError;
+          failures.push({ date, status: retryError.status });
+          if (++consecutiveFailures >= 2) break;
+          continue;
         }
       }
-      // Pare se os dois dias do lote falharem mesmo após a segunda tentativa.
-      if (failures.length - previousFailures === 2) break;
+      check();
+      consecutiveFailures = 0;
+      pages += result.pages ?? 1;
+      cached = cached && !!result.cached;
+      oldest = Math.min(oldest, result.fetchedAt);
+      const added = [];
+      for (const event of result.events) {
+        const instant = Date.parse(event.date_time);
+        if (instant >= Math.max(start, midnight) && instant < Math.min(end, midnight + DAY_MS)) {
+          events.push(event);
+          added.push(event);
+        }
+      }
+      done++;
+      onProgress?.(done, total, null, added);
     }
     if (failures.length) {
       const reason = failures.some(f => f.status === 504) ? "Request timed out" : "HTTP 502";
@@ -195,8 +228,7 @@ function createApi({ mode = "proxy", proxyOrigin = "" }, request = fetch) {
       error.partialEvents = events;
       throw error;
     }
-    if (interrupted === current) interrupted = null;
-    return { events, count: events.length, pages, cached };
+    return { events, count: events.length, pages, cached, fetchedAt: oldest };
   }
 
   async function detail(id, kind) {

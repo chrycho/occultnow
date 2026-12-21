@@ -22,10 +22,18 @@
   <!-- Estrutura principal: cabeçalho, localização, conteúdo e navegação inferior. -->
   <main class="app-shell">
     <header class="statusbar">
-      <h1 id="pageTitle" class="page-title">Overview</h1>
+      <div class="page-heading">
+        <h1 id="pageTitle" class="page-title">Overview</h1>
+        <small id="lastUpdate">No updates yet</small>
+      </div>
+      <button type="button" class="search-action" id="searchAction" disabled>Refresh</button>
       <button id="appSettingsButton" class="app-menu-button" aria-label="Menu" title="Menu">
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
       </button>
+      <div id="progressBar" hidden role="status">
+        <progress id="searchMeter" max="1" value="0"></progress>
+        <span id="progressText"></span>
+      </div>
     </header>
 
     <!-- O JavaScript cria dentro desta seção a Home, a lista, os detalhes ou os salvos. -->
@@ -155,7 +163,7 @@
         <button class="primary" type="submit">SEARCH EVENTS</button>
       </form>
       <div class="drawer-note">
-        <span>Automatic refresh</span><b id="searchRefreshSummary">Every 1 hour</b>
+        <span>Automatic refresh</span><b id="searchRefreshSummary">Off</b>
       </div>
     </section>
 
@@ -213,7 +221,7 @@
           <button type="button" class="preference-link" data-preferences-page="preferencesRefresh">
             <b>Automatic refresh</b>
             <span>
-              <small id="refreshSummary">Every 1 hour</small>
+              <small id="refreshSummary">Off</small>
               <i class="material-icons">chevron_right</i>
             </span>
           </button>
@@ -224,6 +232,7 @@
               <i class="material-icons">chevron_right</i>
             </span>
           </button>
+          <small class="app-version">OccultNow v0.1.0-beta.1</small>
         </section>
         <section id="preferencesDate" class="preferences-page">
           <div class="field">
@@ -263,7 +272,7 @@
           <div class="field">
             <span>Update events automatically</span>
             <div class="segmented-control segmented-control--grid" role="group" aria-label="Automatic refresh interval">
-              <button type="button" aria-pressed="false" data-refresh-hours="0">Off</button>
+              <button type="button" aria-pressed="true" data-refresh-hours="0">Off</button>
               <button type="button" aria-pressed="false" data-refresh-hours="1">Every 1h</button>
               <button type="button" aria-pressed="false" data-refresh-hours="3">Every 3h</button>
               <button type="button" aria-pressed="false" data-refresh-hours="6">Every 6h</button>
@@ -301,6 +310,32 @@
 
 
   <!-- Home: visão geral, próximo evento e sequência da busca atual. -->
+  <template id="eventsTemplate">
+    <div class="events-content">
+      <div class="events-head">
+        <div><span class="eyebrow" data-period></span><h1>Predicted events</h1></div>
+        <div class="events-head-actions">
+          <button id="sortEventsButton" class="sort-events-button" aria-label="Change event sorting" title="Change event sorting">
+            <i class="material-icons">sort</i><b></b>
+          </button>
+        </div>
+      </div>
+      <div class="active-filters" aria-label="Active filters"></div>
+      <div class="event-list"></div>
+    </div>
+  </template>
+  <template id="filterChipTemplate"><span class="filter-chip"></span></template>
+  <template id="eventRowTemplate">
+    <button class="event-row" aria-haspopup="dialog" aria-controls="eventDetailsSheet">
+      <small data-date></small><b></b>
+      <span class="time"><span></span> <small></small></span>
+      <span class="meta"><i data-mag></i><i data-drop></i><i data-duration></i></span>
+    </button>
+  </template>
+  <template id="noEventsTemplate">
+    <div class="empty"><b>No events found</b><span></span></div>
+  </template>
+
   <template id="searchLoadingTemplate">
     <div class="loading">
       <svg class="occultation-loader" viewBox="0 16 240 62" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
@@ -319,7 +354,7 @@
       </svg>
       <b>Finding events</b>
       <span>Using observation site<br><strong data-site></strong></span>
-      <span data-progress></span>
+
     </div>
   </template>
 
