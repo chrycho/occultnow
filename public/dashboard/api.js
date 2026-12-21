@@ -27,6 +27,12 @@ function startOfDay(day, zone) {
 }
 
 function searchInterval(query, now = Date.now()) {
+  if (query.get("date_time_after") || query.get("date_time_before")) {
+    const start = Date.parse(query.get("date_time_after"));
+    const end = Date.parse(query.get("date_time_before"));
+    if (!(end > start)) throw new Error("Invalid date range");
+    return { start, end };
+  }
   const days = { next24h: 1, nextweek: 7, nextmonth: 30 }[query.get("period")];
   let start = now, end = now + (days || 1) * DAY_MS;
   if (!days && (query.get("date_from") || query.get("date_to"))) {
@@ -60,6 +66,9 @@ function lineaFilters(query) {
     ["diameter_min", "diameter_min", 0, 1000000], ["diameter_max", "diameter_max", 0, 1000000],
   ]) {
     if (query.get(key)?.trim()) filters.set(field, number(key, min, max));
+  }
+  for (const key of ["base_dynclass", "dynclass"]) {
+    if (query.get(key)) filters.set(key, query.get(key));
   }
   return filters;
 }
@@ -211,8 +220,14 @@ function createApi({ mode = "proxy", proxyOrigin = "" }, request = fetch, onConn
       const params = new URLSearchParams(query);
       params.delete("period");
       params.set("timezone", "UTC");
-      params.set("date_from", date);
-      params.set("date_to", date);
+      if (query.get("date_time_after")) {
+        const midnight = Date.parse(date);
+        params.set("date_time_after", new Date(Math.max(start, midnight)).toISOString());
+        params.set("date_time_before", new Date(Math.min(end, midnight + DAY_MS)).toISOString());
+      } else {
+        params.set("date_from", date);
+        params.set("date_to", date);
+      }
       const key = prefix + params.toString();
       const saved = !refresh && cachedDay(key);
       if (saved) return saved;

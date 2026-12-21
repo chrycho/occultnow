@@ -48,53 +48,128 @@
 
       <form id="settingsForm">
         <div class="field">
-          <span>Search period</span>
+          <span>Date range (local time)</span>
           <div class="date-line">
             <label>
-              <small>Initial date</small>
+              <small>From</small>
               <span class="date-input">
-                <button type="button" id="searchStartDateButton" aria-label="Choose initial date">
+                <button type="button" id="searchStartDateButton" aria-label="Choose start date and time">
                   <span id="searchStartDateDisplay">—</span>
                   <i class="material-icons">calendar_today</i>
                 </button>
-                <input id="searchStartDate" type="date" tabindex="-1" aria-hidden="true">
+                <input id="searchStartDate" type="datetime-local" tabindex="-1" aria-hidden="true">
               </span>
             </label>
             <label>
-              <small>End date</small>
+              <small>To</small>
               <span class="date-input">
-                <button type="button" id="searchEndDateButton" aria-label="Choose end date">
+                <button type="button" id="searchEndDateButton" aria-label="Choose end date and time">
                   <span id="searchEndDateDisplay">—</span>
                   <i class="material-icons">calendar_today</i>
                 </button>
-                <input id="searchEndDate" type="date" tabindex="-1" aria-hidden="true">
+                <input id="searchEndDate" type="datetime-local" tabindex="-1" aria-hidden="true">
               </span>
             </label>
           </div>
-          <div class="segmented-control segmented-control--three" role="group" aria-label="Search period presets">
-            <button type="button" id="next24hButton" class="active" aria-pressed="true">Next 24h</button>
-            <button type="button" id="nextweekButton" aria-pressed="false">Next week</button>
-            <button type="button" id="nextmonthButton" aria-pressed="false">Next month</button>
-          </div>
-          <small class="field-help" id="dateHelp">From now through the next 24 hours.</small>
+          <small class="field-help" id="dateHelp" role="status" hidden></small>
         </div>
         <div class="field observation-location-field">
           <span>Observation location</span>
           <button id="searchLocationButton" type="button" class="search-location-card" aria-label="Choose an observation site" aria-expanded="false" aria-controls="searchLocationPicker">
             <small class="location-card-label">ACTIVE LOCATION</small>
             <span class="location-card-main"><i class="material-icons">radio_button_checked</i><b id="searchLocationName">No saved location</b></span>
-            <small id="searchLocationSource">Manual coordinates</small>
             <strong id="searchLocationCoordinates">—</strong>
-            <small id="searchLocationTimeZone">—</small>
+            <small class="location-meta">
+              <span id="searchLocationSource">Manual coordinates</span>
+              <span id="searchLocationTimeZone">—</span>
+            </small>
             <i class="material-icons location-card-chevron">chevron_right</i>
           </button>
-          <div id="searchLocationPicker" class="search-location-picker" role="group" aria-label="Saved observation sites" hidden></div>
+          <div id="searchLocationPicker" class="search-location-picker" role="group" aria-label="Saved observation sites" hidden>
+            <div id="searchLocationOptions"></div>
+            <button id="searchAddLocation" class="location-add-button" type="button">
+              <i class="material-icons" aria-hidden="true">add</i>Add location
+            </button>
+          </div>
+          <template id="searchLocationOptionTemplate">
+            <button type="button" class="search-location-option">
+              <span class="search-location-option-marker" aria-hidden="true"></span>
+              <span><b></b><small></small></span>
+            </button>
+          </template>
           <div id="searchLocationEmpty" class="search-location-empty" hidden>
             <b>No observation location selected</b>
             <div><button id="chooseLocationButton" type="button">CHOOSE LOCATION</button><button id="searchGpsButton" type="button">USE CURRENT GPS</button></div>
           </div>
           <div id="locationChangeNotice" class="location-change-notice" role="status" hidden>Location changed. Search again to update the event list.</div>
         </div>
+        <label class="field">
+          <span>Dynamic class</span>
+          <select id="dynamicClass">
+            <option value="">All classes</option>
+            <optgroup label="Dynamic class">
+              <option value="base_dynclass:Centaur">Centaur</option>
+              <option value="base_dynclass:Hungaria">Hungaria</option>
+              <option value="base_dynclass:Hyperbolic Comet">Hyperbolic Comet</option>
+              <option value="base_dynclass:Kuiper Belt Object">Kuiper Belt Object</option>
+              <option value="base_dynclass:Main Belt">Main Belt</option>
+              <option value="base_dynclass:Mars-Crosser">Mars-Crosser</option>
+              <option value="base_dynclass:Near-Earth Asteroid">Near-Earth Asteroid</option>
+              <option value="base_dynclass:Phocaea">Phocaea</option>
+              <option value="base_dynclass:Trojan">Trojan</option>
+            </optgroup>
+            <optgroup label="Dynamic class (with subclasses)">
+              <option value="dynclass:Centaur">Centaur</option>
+              <option value="dynclass:Hungaria">Hungaria</option>
+              <option value="dynclass:Hyperbolic Comet">Hyperbolic Comet</option>
+              <option value="dynclass:KBO&gt;Classical&gt;Inner">KBO&gt;Classical&gt;Inner</option>
+              <option value="dynclass:KBO&gt;Classical&gt;Main">KBO&gt;Classical&gt;Main</option>
+              <option value="dynclass:KBO&gt;Classical&gt;Outer">KBO&gt;Classical&gt;Outer</option>
+              <option value="dynclass:KBO&gt;Detached">KBO&gt;Detached</option>
+              <option value="dynclass:KBO&gt;Resonant&gt;11:2">KBO&gt;Resonant&gt;11:2</option>
+              <option value="dynclass:KBO&gt;Resonant&gt;11:3">KBO&gt;Resonant&gt;11:3</option>
+              <option value="dynclass:KBO&gt;Resonant&gt;11:6">KBO&gt;Resonant&gt;11:6</option>
+              <option value="dynclass:KBO&gt;Resonant&gt;11:8">KBO&gt;Resonant&gt;11:8</option>
+              <option value="dynclass:KBO&gt;Resonant&gt;12:5">KBO&gt;Resonant&gt;12:5</option>
+              <option value="dynclass:KBO&gt;Resonant&gt;19:9">KBO&gt;Resonant&gt;19:9</option>
+              <option value="dynclass:KBO&gt;Resonant&gt;2:1">KBO&gt;Resonant&gt;2:1</option>
+              <option value="dynclass:KBO&gt;Resonant&gt;27:4">KBO&gt;Resonant&gt;27:4</option>
+              <option value="dynclass:KBO&gt;Resonant&gt;3:1">KBO&gt;Resonant&gt;3:1</option>
+              <option value="dynclass:KBO&gt;Resonant&gt;3:2">KBO&gt;Resonant&gt;3:2</option>
+              <option value="dynclass:KBO&gt;Resonant&gt;4:3">KBO&gt;Resonant&gt;4:3</option>
+              <option value="dynclass:KBO&gt;Resonant&gt;5:2">KBO&gt;Resonant&gt;5:2</option>
+              <option value="dynclass:KBO&gt;Resonant&gt;5:3">KBO&gt;Resonant&gt;5:3</option>
+              <option value="dynclass:KBO&gt;Resonant&gt;5:4">KBO&gt;Resonant&gt;5:4</option>
+              <option value="dynclass:KBO&gt;Resonant&gt;7:2">KBO&gt;Resonant&gt;7:2</option>
+              <option value="dynclass:KBO&gt;Resonant&gt;7:3">KBO&gt;Resonant&gt;7:3</option>
+              <option value="dynclass:KBO&gt;Resonant&gt;7:4">KBO&gt;Resonant&gt;7:4</option>
+              <option value="dynclass:KBO&gt;Resonant&gt;8:3">KBO&gt;Resonant&gt;8:3</option>
+              <option value="dynclass:KBO&gt;Resonant&gt;9:4">KBO&gt;Resonant&gt;9:4</option>
+              <option value="dynclass:KBO&gt;Resonant&gt;9:5">KBO&gt;Resonant&gt;9:5</option>
+              <option value="dynclass:KBO&gt;SDO">KBO&gt;SDO</option>
+              <option value="dynclass:Kuiper Belt Object">Kuiper Belt Object</option>
+              <option value="dynclass:Mars-Crosser">Mars-Crosser</option>
+              <option value="dynclass:Mars-Crosser&gt;Deep">Mars-Crosser&gt;Deep</option>
+              <option value="dynclass:MB&gt;Cybele">MB&gt;Cybele</option>
+              <option value="dynclass:MB&gt;Hilda">MB&gt;Hilda</option>
+              <option value="dynclass:MB&gt;Inner">MB&gt;Inner</option>
+              <option value="dynclass:MB&gt;Middle">MB&gt;Middle</option>
+              <option value="dynclass:MB&gt;Outer">MB&gt;Outer</option>
+              <option value="dynclass:NEA&gt;Amor">NEA&gt;Amor</option>
+              <option value="dynclass:NEA&gt;Amor&gt;PHA">NEA&gt;Amor&gt;PHA</option>
+              <option value="dynclass:NEA&gt;Apollo">NEA&gt;Apollo</option>
+              <option value="dynclass:NEA&gt;Apollo&gt;PHA">NEA&gt;Apollo&gt;PHA</option>
+              <option value="dynclass:NEA&gt;Aten">NEA&gt;Aten</option>
+              <option value="dynclass:NEA&gt;Aten&gt;PHA">NEA&gt;Aten&gt;PHA</option>
+              <option value="dynclass:NEA&gt;Atira">NEA&gt;Atira</option>
+              <option value="dynclass:NEA&gt;Atira&gt;PHA">NEA&gt;Atira&gt;PHA</option>
+              <option value="dynclass:Phocaea">Phocaea</option>
+              <option value="dynclass:Trojan">Trojan</option>
+              <option value="dynclass:Trojan&gt;L4">Trojan&gt;L4</option>
+              <option value="dynclass:Trojan&gt;L5">Trojan&gt;L5</option>
+            </optgroup>
+          </select>
+        </label>
         <label class="field">
           <span>Search radius</span>
           <div class="range-line">
@@ -109,10 +184,15 @@
             <output id="magnitudeOutput">15</output>
           </div>
         </label>
-          <label class="field">
-            <span id="uncertaintyLabel">Max uncertainty (km)</span>
-            <input id="uncertainty" type="number" step="10" value="200">
-          </label>
+        <div class="field">
+          <span id="uncertaintyLabel" aria-label="Max uncertainty">Max uncert.</span>
+          <div class="range-line">
+            <input id="uncertaintyRange" type="range" min="0" max="1000" step="10" value="200" aria-labelledby="uncertaintyLabel">
+            <label class="uncertainty-value">
+              <input id="uncertainty" type="number" min="0" max="100000" step="any" value="200" required aria-labelledby="uncertaintyLabel uncertaintyUnit">
+              <span id="uncertaintyUnit">km</span>
+            </label>
+          </div>
         </div>
         <div class="field-row">
           <label class="field">

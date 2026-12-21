@@ -64,7 +64,15 @@ def observation_timezone(name):
 def event_url(q):
     period=q.get("period",[""])[0].strip()
     durations={"next24h":timedelta(hours=24),"nextweek":timedelta(days=7),"nextmonth":timedelta(days=30)}
-    if period in durations:
+    if "date_time_after" in q or "date_time_before" in q:
+        try:
+            start, end = (datetime.fromisoformat(q.get(key, [""])[0].replace("Z", "+00:00"))
+                          for key in ("date_time_after", "date_time_before"))
+        except ValueError as exc:
+            raise ValueError("Both dates must include a valid ISO date and time") from exc
+        if start.tzinfo is None or end.tzinfo is None or end <= start:
+            raise ValueError("Expected an increasing interval with time zones")
+    elif period in durations:
         start=datetime.now(timezone.utc)
         end=start+durations[period]
     elif q.get("date_from") or q.get("date_to"):
@@ -90,6 +98,12 @@ def event_url(q):
         incremental_start=incremental_start.astimezone(timezone.utc)
         if incremental_start>start:start=incremental_start
     params={"date_time_after":start.astimezone(timezone.utc).isoformat().replace("+00:00","Z"),"date_time_before":end.astimezone(timezone.utc).isoformat().replace("+00:00","Z"),"latitude":f'{required_coordinate(q,"latitude",-90,90):.6f}',"longitude":f'{required_coordinate(q,"longitude",-180,180):.6f}',"location_radius":f'{bounded(q,"radius",100,1,2000):g}',"magnitude_max":f'{bounded(q,"magnitude",15,-10,30):g}',"closest_approach_uncertainty_km_max":f'{bounded(q,"uncertainty",200,0,100000):g}',"nightside":str(q.get("nightside",["true"])[0].lower() in {"1","true","yes","on"}).lower(),"ordering":"date_time","pageSize":str(int(bounded(q,"limit",50,1,100)))}
+    for key in ("base_dynclass", "dynclass"):
+        value = q.get(key, [""])[0].strip()
+        if value:
+            if not re.fullmatch(r"[A-Za-z0-9 .:>_-]{1,100}", value):
+                raise ValueError("Invalid dynamic class")
+            params[key] = value
     optional_filters={"magnitude_drop_min":optional_bounded(q,"magnitude_drop",1,24),"event_duration_min":optional_bounded(q,"event_duration",0,100000),"diameter_min":optional_bounded(q,"diameter_min",0,1000000),"diameter_max":optional_bounded(q,"diameter_max",0,1000000)}
     params.update({key:value for key,value in optional_filters.items() if value is not None})
     return f"{API_URL}?{urllib.parse.urlencode(params)}"

@@ -1713,7 +1713,49 @@ button {
 }
 
 .search-view>form {
-    flex: none
+    flex: none;
+    container-type: inline-size
+}
+
+.search-view .field {
+    gap: 4px;
+    margin-bottom: 9px;
+    min-width: 0
+}
+
+.search-view .field>span {
+    letter-spacing: .035em
+}
+
+.search-view .field-row .field {
+    grid-template-rows: 1fr auto
+}
+
+.search-view .field-row :is(input, select) {
+    height: max(44px, 2.75rem);
+    padding-block: 0
+}
+
+.search-view .date-line label {
+    gap: 2px
+}
+
+.search-view .toggle {
+    margin-bottom: 10px;
+    padding-block: 8px
+}
+
+@container (min-width: 300px) {
+    .search-view .field:has(.range-line) {
+        grid-template-columns: 110px minmax(0, 1fr);
+        align-items: center;
+        min-height: 36px;
+        margin-bottom: 4px
+    }
+
+    .search-view .range-line input {
+        min-width: 0
+    }
 }
 
 /* Menu de preferências em dois níveis, inspirado nas configurações do Android. */
@@ -2090,14 +2132,13 @@ button {
 
 .search-location-card {
     width: 100%;
-    min-height: 132px;
     position: relative;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-content: center;
     justify-items: start;
-    gap: 4px;
-    margin-top: 8px;
-    padding: 15px 45px 15px 16px;
+    gap: 1px;
+    padding: 9px 36px 9px 12px;
     border: 1px solid var(--line);
     border-radius: 13px;
     background: var(--field-bg);
@@ -2112,7 +2153,14 @@ button {
     letter-spacing: .12em
 }
 
+.location-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px
+}
+
 .location-card-main {
+    max-width: 100%;
     display: flex;
     align-items: center;
     gap: 7px;
@@ -2149,11 +2197,22 @@ button {
     transform: translateY(-50%)
 }
 
-.search-location-picker {
+.search-location-picker .location-add-button {
+    min-height: 40px;
+    border: 0;
+    background: transparent;
+    font-weight: 600;
+    letter-spacing: normal
+}
+
+#searchLocationOptions {
     max-height: min(240px, 40dvh);
     overflow-y: auto;
     overscroll-behavior: contain;
-    touch-action: pan-y;
+    touch-action: pan-y
+}
+
+.search-location-picker {
     border: 1px solid var(--accent-border);
     border-radius: 12px;
     padding: 4px;
@@ -2227,9 +2286,8 @@ button {
 
 .search-location-empty {
     display: grid;
-    gap: 12px;
-    margin-top: 8px;
-    padding: 18px;
+    gap: 8px;
+    padding: 12px;
     border: 1px solid var(--line);
     border-radius: 13px;
     background: var(--field-bg);
@@ -2383,6 +2441,32 @@ button {
     accent-color: var(--mint)
 }
 
+.uncertainty-value {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 48px;
+    font-size: var(--font-sm)
+}
+
+.uncertainty-value input[type=number] {
+    flex: none;
+    width: calc(var(--digits, 3) * 1ch);
+    padding: 6px 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    appearance: textfield
+}
+
+.uncertainty-value input::-webkit-inner-spin-button,
+.uncertainty-value input::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0
+}
+
 .range-line output {
     font-size: var(--font-sm);
     min-width: 48px
@@ -2482,6 +2566,11 @@ button {
     text-align: left
 }
 
+.date-input>button span {
+    white-space: pre-line;
+    line-height: 1.35
+}
+
 .date-input>button:focus-visible {
     outline: 0;
     border-color: var(--mint);
@@ -2493,7 +2582,7 @@ button {
     font-size: 1.0625rem
 }
 
-.date-input input[type=date] {
+.date-input input[type=datetime-local] {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -2506,7 +2595,7 @@ button {
 
 .date-line {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px
 }
 

@@ -36,7 +36,36 @@ async function testColdStart() {
   check(requests.length === 3 && !requests.some(url => url.includes("?")), "Unexpected search or duplicate wake-up");
 }
 
+async function testClassIntervals() {
+  const requests = [];
+  const proxy = createApi({}, async url => {
+    requests.push(JSON.parse(url.split("?")[1]));
+    return response({events: []});
+  });
+  const query = new Params({date_time_after: "2027-02-02T23:30:00Z",
+    date_time_before: "2027-02-03T00:30:00Z", dynclass: "KBO>Resonant>3:2"});
+  await proxy.searchEvents(query);
+  await proxy.searchEvents(query);
+  check(requests.length === 2 && requests.every(p => p.dynclass === "KBO>Resonant>3:2"), "Class cache");
+  check(requests[0].date_time_after === "2027-02-02T23:30:00.000Z" &&
+    requests[0].date_time_before === "2027-02-03T00:00:00.000Z" &&
+    requests[1].date_time_after === requests[0].date_time_before &&
+    requests[1].date_time_before === "2027-02-03T00:30:00.000Z", "UTC day boundaries");
+  query.delete("dynclass");
+  query.set("base_dynclass", "Main Belt");
+  await proxy.searchEvents(query);
+  check(requests.length === 4 && requests[2].base_dynclass === "Main Belt", "Separate caches by class");
+  query.set("latitude", "0");
+  query.set("longitude", "0");
+  const direct = createApi({mode: "direct"}, async url => {
+    check(JSON.parse(url.split("?")[1]).base_dynclass === "Main Belt", "Direct class filter");
+    return response({results: []});
+  });
+  await direct.searchEvents(query);
+}
+
 async function run() {
+  await testClassIntervals();
   await testColdStart();
   const proxy = createApi({proxyOrigin: "https://test.example"}, async url => {
     check(url.startsWith("https://test.example/api/events"), "Configured proxy origin");

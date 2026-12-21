@@ -18,6 +18,10 @@ function node(id) {
 const requests = [];
 const state = {locations: [], activeLocationId: null, events: []};
 const context = {
+    cloneTemplate() {
+        const fields = {b: {}, small: {}};
+        return {querySelector: key => fields[key], setAttribute(key, value) { this[key] = value; }};
+    },
     state, $: node, locationRequestId: 0, DEVICE_TIME_ZONE: 'America/Sao_Paulo',
     esc: value => String(value), num: (value, digits) => Number(value).toFixed(digits),
     window: {isSecureContext: true, confirm: () => true},
@@ -91,9 +95,10 @@ assert(api.searchCoordinates().latitude === 1 && api.searchCoordinates().longitu
 assert(state.locationChangePending && state.events === eventsBeforeSelection, 'Selection requests a new search without replacing loaded events');
 api.activateLocation('missing');
 assert(state.activeLocationId === 'old', 'Invalid selections do not remove the active site');
+node('searchLocationOptions').replaceChildren = (...items) => { node('searchLocationOptions').items = items; };
 api.toggleSearchLocationPicker();
 assert(!node('searchLocationPicker').hidden && state.activeLocationId === 'old', 'Opening the search picker preserves the active site');
-assert(node('searchLocationPicker').innerHTML.includes('Existing site') && node('searchLocationPicker').innerHTML.includes('aria-pressed="true"'), 'Picker includes saved sites and identifies the active one');
+assert(node('searchLocationOptions').items.some(item => item.querySelector('b').textContent === 'Existing site' && item['aria-pressed'] === 'true'), 'Picker includes saved sites and identifies the active one');
 api.chooseSearchLocation(id);
 assert(state.activeLocationId === id && node('searchLocationName').textContent === 'Remote observatory', 'Picking a site updates the search card');
 assert(node('searchLocationPicker').hidden && node('searchLocationButton')['aria-expanded'] === 'false' && node('searchLocationButton').focused, 'Selection closes the picker and restores focus to the card');

@@ -19,7 +19,6 @@
     wakeLock: null,
     searchStartDate: "",
     searchEndDate: "",
-    periodPreset: "next24h",
     timeZone: DEVICE_TIME_ZONE,
     timeMode: "UTC",
     hourFormat: "24h",
@@ -35,6 +34,7 @@
     locationDraft: null,
     locationPending: false,
     preferencesReturnToSearch: false,
+    addingFromSearch: false,
     locationChangePending: false
   };
 
@@ -55,12 +55,14 @@
   const monthNames = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
   const formatDateParts = (year, month, day) => state.dateFormat === "iso" ? `${year}-${month}-${day}` : state.dateFormat === "mdy" ? `${monthNames[Number(month) - 1]} ${day}, ${year}` : `${day} ${monthNames[Number(month) - 1]} ${year}`;
   const displayDate = iso => { const parts = Object.fromEntries(formatInZone(iso, displayZone(), "en", { day: "2-digit", month: "2-digit", year: "numeric" }, true).map(p => [p.type, p.value])); return formatDateParts(parts.year, parts.month, parts.day) };
-  const inputDateLabel = value => { const [year, month, day] = value.split("-"); return year && month && day ? formatDateParts(year, month, day) : value };
   const toKm = value => state.unitSystem === "imperial" ? Number(value) / KM_TO_MI : Number(value);
   const fromKm = value => state.unitSystem === "imperial" ? Number(value) * KM_TO_MI : Number(value);
   const distanceText = (value, digits = 0) => `${num(fromKm(value), digits)}${state.unitSystem === "imperial" ? "mi" : "km"}`;
-  const localISODate = (days = 0) => formatInZone(new Date(Date.now() + days * 86400000), state.timeZone, "en-CA", { year: "numeric", month: "2-digit", day: "2-digit" });
-  const periodLabel = () => ({ next24h: "NEXT 24 HOURS", nextweek: "NEXT 7 DAYS", nextmonth: "NEXT 30 DAYS" }[state.periodPreset] || `${inputDateLabel(state.searchStartDate)} — ${inputDateLabel(state.searchEndDate)}`);
+  const periodLabel = () => {
+    const label = iso => displayDate(iso) + " " + fmtTime(iso, displayZone()).replace(/:\d{2}(?= |$)/, "");
+    return state.searchStartDate && state.searchEndDate
+      ? label(state.searchStartDate) + " — " + label(state.searchEndDate) : "Saved search";
+  };
   const current = () => state.events[state.event] || null;
   const measured = (value, digits, unit = "") => value != null && value !== "" && Number.isFinite(Number(value)) ? `${num(value, digits)}${unit ? ` ${unit}` : ""}` : "—";
   const skyPosition = value => value == null || value === "" ? "—" : String(value).replace(/:/g, " ");
@@ -751,12 +753,12 @@
   }
 
   // Persiste filtros, coordenadas, período e formato de horário no localStorage.
-  function save() { const location = activeLocation(); localStorage.setItem("occ-phone-settings", JSON.stringify({ searchStartDate: state.searchStartDate, searchEndDate: state.searchEndDate, periodPreset: state.periodPreset, latitude: location?.latitude ?? "", longitude: location?.longitude ?? "", radiusKm: toKm($("radius").value), magnitude: $("magnitude").value, uncertaintyKm: toKm($("uncertainty").value), magnitudeDrop: $("magnitudeDrop").value, eventDuration: $("eventDuration").value, diameterMin: $("diameterMin").value, diameterMax: $("diameterMax").value, nightside: $("nightside").checked, timeZone: state.timeZone, timeMode: state.timeMode, hourFormat: state.hourFormat, unitSystem: state.unitSystem, dateFormat: state.dateFormat, listSort: state.listSort, locations: state.locations, activeLocationId: state.activeLocationId, locationChangePending: state.locationChangePending })) }
+  function save() { const location = activeLocation(); localStorage.setItem("occ-phone-settings", JSON.stringify({ dynamicClass: $("dynamicClass").value, latitude: location?.latitude ?? "", longitude: location?.longitude ?? "", radiusKm: toKm($("radius").value), magnitude: $("magnitude").value, uncertaintyKm: toKm($("uncertainty").value), magnitudeDrop: $("magnitudeDrop").value, eventDuration: $("eventDuration").value, diameterMin: $("diameterMin").value, diameterMax: $("diameterMax").value, nightside: $("nightside").checked, timeZone: state.timeZone, timeMode: state.timeMode, hourFormat: state.hourFormat, unitSystem: state.unitSystem, dateFormat: state.dateFormat, listSort: state.listSort, locations: state.locations, activeLocationId: state.activeLocationId, locationChangePending: state.locationChangePending })) }
 
   // Mantém a última resposta disponível para reabrir o aplicativo sem consultar a API.
   function saveSnapshot() {
     if (state.activeSearch) return;
-    try { localStorage.setItem("occ-phone-snapshot", JSON.stringify({ events: state.events, event: state.event, lastSync: state.lastSync, lastQueryKey: state.lastQueryKey })) } catch (error) { console.warn("Could not save the event snapshot", error) }
+    try { localStorage.setItem("occ-phone-snapshot", JSON.stringify({ events: state.events, event: state.event, lastSync: state.lastSync, lastQueryKey: state.lastQueryKey, from: state.searchStartDate, to: state.searchEndDate })) } catch (error) { console.warn("Could not save the event snapshot", error) }
   }
 
   // Restaura somente snapshots válidos e ajusta o índice caso a lista tenha mudado.
@@ -769,6 +771,10 @@
         return false;
       }
       state.events = snapshot.events; state.event = Math.min(Math.max(Number(snapshot.event) || 0, 0), state.events.length - 1); state.lastSync = snapshot.lastSync || null; state.lastQueryKey = snapshot.lastQueryKey || "";
+      if (Date.parse(snapshot.to) > Date.parse(snapshot.from)) {
+        state.searchStartDate = snapshot.from;
+        state.searchEndDate = snapshot.to;
+      }
       state.dataStatus = "saved"; state.loading = false;
       setConnection("saved", "Manual location", "Using saved event data"); return true;
     } catch (error) { console.warn("Could not restore the event snapshot", error); return false }
@@ -780,7 +786,7 @@
       const s = JSON.parse(localStorage.getItem("occ-phone-settings"));
       if (s) {
         state.timeZone = s.timeZone || state.timeZone; state.timeMode = s.timeMode === "LOCAL" ? "LOCAL" : "UTC"; state.hourFormat = s.hourFormat === "12h" ? "12h" : "24h";
-        state.periodPreset = ["next24h", "nextweek", "nextmonth", "custom"].includes(s.periodPreset) ? s.periodPreset : "next24h"; state.searchStartDate = s.searchStartDate || ""; state.searchEndDate = s.searchEndDate || "";
+        if (s.dynamicClass) $("dynamicClass").value = s.dynamicClass;
         state.dateFormat = ["dmy", "mdy", "iso"].includes(s.dateFormat) ? s.dateFormat : "dmy";
         state.listSort = ["date", "magnitude", "drop", "duration"].includes(s.listSort) ? s.listSort : "date";
         state.locationChangePending = s.locationChangePending === true;
@@ -795,7 +801,7 @@
         setUnitSystem(s.unitSystem === "imperial" ? "imperial" : "metric");
       } else setUnitSystem("metric");
     } catch { setUnitSystem("metric") }
-    setPeriod(state.periodPreset, state.periodPreset !== "custom"); updateTimeButtons(); updateHourFormatButtons(); updateDateFormatButtons(); updateMagnitudeOutput();
+    initializeDateRange(); updateTimeButtons(); updateHourFormatButtons(); updateDateFormatButtons(); updateMagnitudeOutput();
     renderLocationsPreferences();
   }
 
@@ -805,17 +811,49 @@
     button.setAttribute("aria-pressed", String(active));
   }
 
-  // Configura os atalhos de período ou marca o intervalo como personalizado.
-  function updateDateDisplays() {
-    $("searchStartDateDisplay").textContent = inputDateLabel($("searchStartDate").value); $("searchEndDateDisplay").textContent = inputDateLabel($("searchEndDate").value)
+  // O portal usa o relógio local do dispositivo, independentemente do local de observação.
+  function localInputValue(date) {
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   }
+
+  function initializeDateRange() {
+    const now = Date.now();
+    $("searchStartDate").value = localInputValue(new Date(now));
+    $("searchEndDate").value = localInputValue(new Date(now + 3600000));
+    updateDateDisplays();
+  }
+
+  function updateDateDisplays() {
+    for (const id of ["searchStartDate", "searchEndDate"]) {
+      const [day, time] = $(id).value.split("T");
+      const hour = Number(time?.slice(0, 2));
+      const clock = time ? String(hour % 12 || 12).padStart(2, "0") + time.slice(2) + (hour < 12 ? " AM" : " PM") : "";
+      const label = time ? day + "\n" + clock : "Choose date";
+      $(id + "Display").textContent = label;
+      $(id + "Button").setAttribute("aria-label", (id === "searchStartDate" ? "From " : "To ") + label);
+    }
+    $("dateHelp").hidden = true;
+  }
+
+  function applyDateRange() {
+    const from = new Date($("searchStartDate").value);
+    const to = new Date($("searchEndDate").value);
+    if (!(to > from) || localInputValue(from) !== $("searchStartDate").value || localInputValue(to) !== $("searchEndDate").value) {
+      state.view = "search";
+      render();
+      $("dateHelp").textContent = "Choose valid local times. To must be later than From.";
+      $("dateHelp").hidden = false;
+      $("searchStartDateButton").focus();
+      return false;
+    }
+    state.searchStartDate = from.toISOString();
+    state.searchEndDate = to.toISOString();
+    return true;
+  }
+
   function openDatePicker(id) {
     const input = $(id); try { if (typeof input.showPicker === "function") input.showPicker(); else input.click() } catch { input.click() }
   }
-  function setPeriod(preset, replaceDates = true) {
-    state.periodPreset = preset; const days = { next24h: 1, nextweek: 7, nextmonth: 30 }[preset]; if (days && replaceDates) { state.searchStartDate = localISODate(); state.searchEndDate = localISODate(days) } $("searchStartDate").value = state.searchStartDate || localISODate(); $("searchEndDate").value = state.searchEndDate || localISODate(1); updateDateDisplays();["next24h", "nextweek", "nextmonth"].forEach(p => setChoiceActive($(`${p}Button`), preset === p)); $("dateHelp").textContent = preset === "custom" ? "Includes both full calendar days in the detected local time zone." : { next24h: "From now through the next 24 hours.", nextweek: "From now through the next 7 days.", nextmonth: "From now through the next 30 days." }[preset]
-  }
-  function updateCustomPeriod() { state.searchStartDate = $("searchStartDate").value; state.searchEndDate = $("searchEndDate").value; setPeriod("custom", false) }
   function updatePreferenceSummaries() {
     const dates = { dmy: "dd/mm/yyyy", mdy: "mm/dd/yyyy", iso: "yyyy-mm-dd" };
     $("dateTimeSummary").textContent = `${timeLabel()} · ${dates[state.dateFormat]} · ${state.hourFormat.toUpperCase()}`;
@@ -830,7 +868,22 @@
 
   // Converte somente a apresentação; a API continua recebendo quilômetros.
   function updateRadiusOutput() { $("radiusOutput").value = `${$("radius").value} ${state.unitSystem === "imperial" ? "mi" : "km"}` }
-  function setUnitSystem(system) { const radiusKm = toKm($("radius").value), uncertaintyKm = toKm($("uncertainty").value); state.unitSystem = system; const imperial = system === "imperial"; $("radius").min = imperial ? "6" : "10"; $("radius").max = imperial ? "311" : "500"; $("radius").step = imperial ? "5" : "10"; $("uncertainty").step = imperial ? "5" : "10"; $("radius").value = Math.round(fromKm(radiusKm)); $("uncertainty").value = Math.round(fromKm(uncertaintyKm)); $("uncertaintyLabel").textContent = `Max uncertainty (${imperial ? "mi" : "km"})`; setChoiceActive($("metricUnitsButton"), !imperial); setChoiceActive($("imperialUnitsButton"), imperial); updateRadiusOutput(); updatePreferenceSummaries(); render() }
+  function updateUncertaintyRange(keepScale = false) {
+    const field = $("uncertainty"), slider = $("uncertaintyRange");
+    const imperial = state.unitSystem === "imperial";
+    const step = imperial ? 5 : 10;
+    const value = field.valueAsNumber;
+    $("uncertaintyUnit").textContent = imperial ? "mi" : "km";
+    field.max = Math.floor(fromKm(100000));
+    if (!field.validity.valid) return;
+    slider.step = step;
+    if (!keepScale) slider.max = Math.max(imperial ? 620 : 1000, Math.ceil(value / step) * step);
+    slider.value = value;
+    slider.setAttribute("aria-valuetext", slider.value + " " + $("uncertaintyUnit").textContent);
+    field.style.setProperty("--digits", Math.max(3, field.value.length));
+  }
+
+  function setUnitSystem(system) { const radiusKm = toKm($("radius").value), uncertaintyKm = toKm($("uncertainty").value); state.unitSystem = system; const imperial = system === "imperial"; $("radius").min = imperial ? "6" : "10"; $("radius").max = imperial ? "311" : "500"; $("radius").step = imperial ? "5" : "10"; $("radius").value = Math.round(fromKm(radiusKm)); $("uncertainty").value = Math.round(fromKm(uncertaintyKm)); updateUncertaintyRange(); setChoiceActive($("metricUnitsButton"), !imperial); setChoiceActive($("imperialUnitsButton"), imperial); updateRadiusOutput(); updatePreferenceSummaries(); render() }
 
   // Atualiza o formato de todas as datas geradas pela aplicação.
   function setDateFormat(format) {
@@ -962,8 +1015,15 @@
     const picker = $("searchLocationPicker");
     if (!picker.hidden) { closeSearchLocationPicker(true); return }
     if (!state.locations.length) return;
-    picker.innerHTML = state.locations.map(location => `<button type="button" class="search-location-option" data-search-location-id="${esc(location.id)}" aria-pressed="${location.id === state.activeLocationId}"><span class="search-location-option-marker" aria-hidden="true"></span><span><b>${esc(location.name)}</b><small>${esc(utcOffsetLabel(timeZoneOffsetMinutes(location.timeZone)))}</small></span></button>`).join("");
-    picker.querySelectorAll("[data-search-location-id]").forEach(button => button.onclick = () => chooseSearchLocation(button.dataset.searchLocationId));
+    const options = state.locations.map(location => {
+      const button = cloneTemplate("searchLocationOptionTemplate");
+      button.setAttribute("aria-pressed", String(location.id === state.activeLocationId));
+      button.querySelector("b").textContent = location.name;
+      button.querySelector("small").textContent = utcOffsetLabel(timeZoneOffsetMinutes(location.timeZone));
+      button.onclick = () => chooseSearchLocation(location.id);
+      return button;
+    });
+    $("searchLocationOptions").replaceChildren(...options);
     picker.hidden = false;
     $("searchLocationButton").setAttribute("aria-expanded", "true");
     const selected = picker.querySelector('[aria-pressed="true"]') || picker.querySelector("button");
@@ -1027,12 +1087,16 @@
     const index = state.locations.findIndex(location => location.id === data.id);
     const activeWasEdited = state.activeLocationId === data.id;
     if (index >= 0) state.locations[index] = data; else state.locations.push(data);
-    if (!state.activeLocationId) state.activeLocationId = data.id;
+    if (!state.activeLocationId || state.addingFromSearch) state.activeLocationId = data.id;
     if (state.activeLocationId === data.id) {
       syncActiveLocationToSearch();
       if (activeWasEdited || index < 0) { state.locationChangePending = true; state.dataStatus = state.events.length ? "saved" : "idle"; setConnection("idle", "Manual location", "Active location changed; search to update events") }
     }
-    state.editingLocationId = data.id; save(); renderLocationsPreferences(); showPreferencesPage("preferencesLocations"); render(); return true
+    state.editingLocationId = data.id;
+    save();
+    if (state.addingFromSearch) returnToSearchLocation();
+    else { showPreferencesPage("preferencesLocations"); render(); }
+    return true
   }
 
   function activateLocation(id) {
@@ -1129,7 +1193,13 @@
     render();
     try {
       const q = new URLSearchParams({ latitude: loc.latitude, longitude: loc.longitude, timezone: state.timeZone, radius: toKm($("radius").value), magnitude: $("magnitude").value, uncertainty: toKm($("uncertainty").value), magnitude_drop: $("magnitudeDrop").value, event_duration: $("eventDuration").value, diameter_min: $("diameterMin").value, diameter_max: $("diameterMax").value, nightside: $("nightside").checked, limit: "50" });
-      if (state.periodPreset === "custom") { q.set("date_from", state.searchStartDate); q.set("date_to", state.searchEndDate) } else q.set("period", state.periodPreset);
+      q.set("date_time_after", state.searchStartDate);
+      q.set("date_time_before", state.searchEndDate);
+      const selection = $("dynamicClass").value;
+      if (selection) {
+        const separator = selection.indexOf(":");
+        q.set(selection.slice(0, separator), selection.slice(separator + 1));
+      }
       const queryKey = `details-v2:${q.toString()}`;
       const selectedId = queryKey === state.lastQueryKey ? current()?.id : null;
       const preview = [];
@@ -1195,7 +1265,14 @@
   async function requestWakeLock() { try { if ("wakeLock" in navigator) state.wakeLock = await navigator.wakeLock.request("screen") } catch { } }
 
   // Controla os dois painéis laterais usando o mesmo fundo escurecido.
+  function returnToSearchLocation() {
+    closeDrawers();
+    render();
+    $("searchLocationButton").focus({ preventScroll: true });
+  }
+
   function closeDrawers() {
+    state.addingFromSearch = false;
     closeSearchLocationPicker();
     cancelLocationRequest();
     [
@@ -1271,7 +1348,8 @@
   $("closeMenuButton").onclick = closeDrawers;
   $("appSettingsButton").onclick = () => { state.preferencesReturnToSearch = false; openDrawer("appSettingsDrawer") };
   $("preferencesBackButton").onclick = () => {
-    if ($("preferencesMain").classList.contains("active")) closeDrawers();
+    if (state.addingFromSearch) returnToSearchLocation();
+    else if ($("preferencesMain").classList.contains("active")) closeDrawers();
     else if ($("preferencesLocationEditor").classList.contains("active")) showPreferencesPage("preferencesLocations");
     else if ($("preferencesLocations").classList.contains("active") && state.preferencesReturnToSearch) { state.preferencesReturnToSearch = false; closeDrawers(); state.view = "search"; render() }
     else showPreferencesPage()
@@ -1280,8 +1358,19 @@
   $("darkThemeToggle").onchange = event => setTheme(event.target.checked ? "dark" : "light");
   $("radius").oninput = updateRadiusOutput;
   $("magnitude").oninput = updateMagnitudeOutput;
+  $("uncertainty").oninput = () => updateUncertaintyRange();
+  $("uncertaintyRange").oninput = () => {
+    $("uncertainty").value = $("uncertaintyRange").value;
+    updateUncertaintyRange(true);
+  };
   $("addLocationButton").onclick = () => openLocationEditor();
   $("searchLocationButton").onclick = toggleSearchLocationPicker;
+  $("searchAddLocation").onclick = () => {
+    openDrawer("appSettingsDrawer");
+    state.addingFromSearch = true;
+    openLocationEditor();
+    $("locationName").focus();
+  };
   document.addEventListener("click", event => {
     if (!$("searchLocationPicker").hidden && !$("searchLocationButton").contains(event.target) && !$("searchLocationPicker").contains(event.target)) closeSearchLocationPicker()
   });
@@ -1299,9 +1388,8 @@
   $("deleteLocationButton").onclick = deleteEditedLocation;
   $("metricUnitsButton").onclick = () => { setUnitSystem("metric"); save() }; $("imperialUnitsButton").onclick = () => { setUnitSystem("imperial"); save() };
   $("dateDmyButton").onclick = () => { setDateFormat("dmy"); save() }; $("dateMdyButton").onclick = () => { setDateFormat("mdy"); save() }; $("dateIsoButton").onclick = () => { setDateFormat("iso"); save() };
-  $("searchStartDate").onchange = updateCustomPeriod; $("searchEndDate").onchange = updateCustomPeriod;
+  $("searchStartDate").onchange = updateDateDisplays; $("searchEndDate").onchange = updateDateDisplays;
   $("searchStartDateButton").onclick = () => openDatePicker("searchStartDate"); $("searchEndDateButton").onclick = () => openDatePicker("searchEndDate");
-  $("next24hButton").onclick = () => setPeriod("next24h"); $("nextweekButton").onclick = () => setPeriod("nextweek"); $("nextmonthButton").onclick = () => { setPeriod("nextmonth"); showToast("A 30-day search can take several minutes.") };
   $("utcTimeButton").onclick = () => { state.timeMode = "UTC"; updateTimeButtons(); tick(); render(); save() }; $("localTimeButton").onclick = () => { state.timeMode = "LOCAL"; updateTimeButtons(); tick(); render(); save() };
   $("hour24Button").onclick = () => { state.hourFormat = "24h"; updateHourFormatButtons(); tick(); render(); save() }; $("hour12Button").onclick = () => { state.hourFormat = "12h"; updateHourFormatButtons(); tick(); render(); save() };
   $("searchAction").onclick = () => {
@@ -1316,7 +1404,18 @@
     submitSearch(true);
   };
   $("settingsForm").onsubmit = e => { e.preventDefault(); submitSearch(false); };
-  function submitSearch(refresh) { if (state.periodPreset === "custom") { updateCustomPeriod(); if (!state.searchStartDate || !state.searchEndDate || state.searchEndDate < state.searchStartDate) { $("dateHelp").textContent = "Choose a valid range with the end date on or after the start date."; return } } if ($("diameterMin").value && $("diameterMax").value && Number($("diameterMin").value) > Number($("diameterMax").value)) { showToast("Minimum diameter cannot exceed maximum diameter."); return } if (!searchCoordinates()) { showToast("Choose an observation location."); return } save(); closeDrawers(); state.view = "events"; refreshEvents({ refresh }); }
+  function submitSearch(refresh) {
+    if ($("diameterMin").value && $("diameterMax").value && Number($("diameterMin").value) > Number($("diameterMax").value)) {
+      showToast("Minimum diameter cannot exceed maximum diameter.");
+      return;
+    }
+    if (!searchCoordinates()) { showToast("Choose an observation location."); return; }
+    if (!applyDateRange()) return;
+    save();
+    closeDrawers();
+    state.view = "events";
+    refreshEvents({ refresh });
+  }
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") requestWakeLock() });
   window.addEventListener("offline", () => { setStatus(state.events.length ? "saved" : "error", state.events.length ? "Offline; using saved event data" : "Offline with no saved event data"); render() });
   window.addEventListener("online", () => { setStatus(state.events.length ? "saved" : "idle", state.events.length ? "Connection restored; using saved event data" : "Connection restored; waiting for synchronization"); render() });

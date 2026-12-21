@@ -29,8 +29,8 @@ async function run() {
     const requests = [];
     const state = {
         events: [{id: 'old-partial-result'}], event: 0, lastQueryKey: 'details-v1:old',
-        timeZone: 'America/Sao_Paulo', periodPreset: 'custom',
-        searchStartDate: '2027-06-15', searchEndDate: '2027-06-15',
+        timeZone: 'America/Sao_Paulo',
+        searchStartDate: '2027-06-15T11:30:00Z', searchEndDate: '2027-06-15T12:30:00Z',
     };
     const context = {
         state, URLSearchParams: SearchParams,
@@ -54,15 +54,15 @@ async function run() {
 
     await refresh();
     assert(state.events.length === 2 && state.events[0].id === 'a', 'Replaces an old partial snapshot');
-    assert(!requests[0].includes('after='), 'Searches the full interval');
-    assert(requests[0].includes('date_from=2027-06-15'), 'Keeps distant date filters');
+    assert(!requests[0].match(/[?&]after=/), 'Searches the full interval');
+    assert(requests[0].includes('date_time_after=2027-06-15'), 'Keeps distant date filters');
 
     state.event = 1;
     response = {ok: true, json: async () => ({events: [{id: 'new'}, {id: 'b'}, {id: 'revised'}]})};
     await refresh({refresh:true});
     assert(state.events.length === 3 && state.events[0].id === 'new', 'Refresh replaces results, including earlier additions');
     assert(context.current().id === 'b', 'Preserves the selected event when still present');
-    assert(!requests[2].includes('after='), 'Repeated searches do not use a timestamp cursor');
+    assert(!requests[1].match(/[?&]after=/), 'Repeated searches do not use a timestamp cursor');
 
     const saved = state.events;
     response = {ok: false, json: async () => ({error: 'Page 2 failed'})};
@@ -96,12 +96,12 @@ async function run() {
         return Promise.resolve({events: [{id: "newest"}], fetchedAt: Date.now()});
     }};
     const earlier = refresh();
-    state.periodPreset = "next24h";
+    state.searchEndDate = "2027-06-15T13:30:00Z";
     await refresh();
     assert(firstSignal.aborted, "Changing the search aborts the previous request");
     release({events: [{id: "stale"}], fetchedAt: Date.now()});
     await earlier;
-    assert(state.events[0].id === "newest" && state.lastQueryKey.includes("next24h"),
+    assert(state.events[0].id === "newest" && state.lastQueryKey.includes("13%3A30"),
         "Late results cannot overwrite the new search");
     print('PASS: refresh replacement, future dates, selection, failure preservation, and empty results');
 }

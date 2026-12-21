@@ -79,14 +79,10 @@ Open the **Search** tab to find upcoming events for your active observing locati
 
 ### Select a period
 
-| Option | Search period |
-|---|---|
-| Next 24h | Upcoming 24 hours. |
-| Next week | Upcoming 7 days. |
-| Next month | Upcoming 30 days. |
-| Custom dates | A specific date or range of dates. |
-
-Custom dates are interpreted according to the observing site's time zone.
+Choose **From** and **To** in your device’s local time. The initial range is
+one hour starting at the current minute. Each endpoint includes a date and
+time. The app converts the range to UTC and includes events from the start
+up to, but excluding, the end.
 
 ### Configure the search filters
 
@@ -94,6 +90,7 @@ The available filters allow you to select events according to your equipment, ob
 
 | Filter | Description | Default |
 |---|---|---|
+| Dynamic class | Select a broad class or a detailed classification from the LIneA catalog. | All classes |
 | Search radius | Search distance around your observing site. | 100 km |
 | Maximum stellar magnitude | Faintest stellar Gaia G magnitude accepted. | 15 mag |
 | Maximum uncertainty | Maximum spatial uncertainty of the prediction. | 200 km |
