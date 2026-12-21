@@ -1,4 +1,5 @@
 (() => {
+  const api = createApi(API_CONFIG);
   // Objetos usados quando a API real está indisponível ou não retorna eventos.
   const demoBodies = [
     ["(433) Eros", "Near-Earth asteroid", "NEA"], ["(704) Interamnia", "Main-belt asteroid", "MBA"],
@@ -303,12 +304,8 @@
     resource.status = "loading";
     resource.promise = (async () => {
       try {
-        const response = await fetch(`/api/events/${encodeURIComponent(event.id)}${kind === "paths" ? "/paths" : ""}`, { cache: "no-store" });
-        const payload = await response.json();
-        if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
-        if (!payload[kind] || typeof payload[kind] !== "object" || Array.isArray(payload[kind])) throw new Error("Invalid event details response");
-        if (kind === "event" && String(payload.event.id) !== String(event.id)) throw new Error("Event identifier does not match");
-        resource.data = payload[kind]; resource.status = "ready";
+        resource.data = kind === "paths" ? await api.getEventPaths(event.id) : await api.getEventDetails(event.id);
+        resource.status = "ready";
       } catch (error) {
         resource.status = "error"; resource.error = error;
         console.warn(`Could not load ${kind} for event ${event.id}`, error);
@@ -1123,8 +1120,7 @@
       if (state.periodPreset === "custom") { q.set("date_from", state.searchStartDate); q.set("date_to", state.searchEndDate) } else q.set("period", state.periodPreset);
       const queryKey = `details-v2:${q.toString()}`;
       const selectedId = queryKey === state.lastQueryKey ? current()?.id : null;
-      const r = await fetch(`/api/events?${q}`, { cache: "no-store" }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`); const p = await r.json();
-      if (!p || !Array.isArray(p.events)) throw new Error("Invalid event response from the server. Please retry the search.");
+      const p = await api.searchEvents(q);
       const received = p.events;
       state.events = received;
       state.event = Math.max(0, state.events.findIndex(event => event.id === selectedId));

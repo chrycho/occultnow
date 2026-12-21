@@ -41,6 +41,7 @@ async function run() {
         save() {}, updateSearchLocationUI() {}, render() {},
         console: {warn() {}},
     };
+    context.api = new Function(ByteArray.toString(GLib.file_get_contents('public/dashboard/api.js')[1]) + '\nreturn createApi;')()({}, context.fetch);
     const refresh = new Function('context', `with (context) { return (${refreshSource}); }`)(context);
 
     await refresh();

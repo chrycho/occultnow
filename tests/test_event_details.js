@@ -21,6 +21,7 @@ const context = {
   measured: (v, digits, unit) => v == null ? '—' : `${Number(v).toFixed(digits)} ${unit}`,
   fetch: url => new Promise(resolve => requests.push({ url, resolve })),
 };
+context.api = new Function(read('public/dashboard/api.js') + '\nreturn createApi;')()({}, context.fetch);
 const api = new Function('context', `with (context) { ${helpers}; return {detailsResources, loadDetailsResource, retryEventDetails, localDetailsModel, geocentricDetailsModel, localCalculator, detailsSheetShouldClose}; }`)(context);
 api.localCalculator.status = 'ready';
 api.localCalculator.calculate = (...args) => { calculations++; return calculateLocalCircumstances(...args); };
