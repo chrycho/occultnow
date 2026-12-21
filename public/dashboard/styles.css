@@ -1721,11 +1721,19 @@ button {
 }
 
 .app-version {
+    display: grid;
+    gap: 4px;
+    line-height: 1.5;
     margin-top: auto;
     padding: 20px var(--page-gutter) max(20px, env(safe-area-inset-bottom));
     color: var(--muted);
     font-size: var(--font-2xs);
     text-align: center;
+}
+
+.app-version a {
+    color: inherit;
+    text-underline-offset: .2em;
 }
 
 .preferences-page:not(#preferencesMain) {
