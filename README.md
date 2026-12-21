@@ -757,7 +757,11 @@ repetições desses períodos geralmente produzem chaves diferentes e não reapr
 o cache. Buscas personalizadas idênticas podem reutilizá-lo.
 
 Cada requisição remota usa timeout de 45 segundos. Não há limite de tempo global
-para a soma das páginas, nem repetição automática. O cache mantém até 32 entradas e descarta
+para a soma das páginas. Se uma consulta diária retornar HTTP 504, o navegador
+aguarda o fim do par e tenta novamente só o dia que falhou, uma vez. Se persistir,
+a tela informa a data UTC. **Retry** com os mesmos filtros reaproveita até 32 dias
+completos por até 10 minutos na mesma sessão. A lista só muda quando todos os dias
+forem recebidos. O cache do servidor mantém até 32 entradas e descarta
 as vencidas na próxima gravação.
 
 Os dados individuais de cada evento e sua trajetória também usam cache de

@@ -219,8 +219,12 @@ def api_response(path, query):
     except (PaginationError, EventDetailsError) as exc:
         return {"error": str(exc)}, HTTPStatus.BAD_GATEWAY
     except urllib.error.HTTPError as exc:
+        if exc.code == 504:
+            return {"error": "Remote service timed out"}, HTTPStatus.GATEWAY_TIMEOUT
         return {"error": f"Remote service returned HTTP {exc.code}"}, HTTPStatus.BAD_GATEWAY
-    except urllib.error.URLError:
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, TimeoutError):
+            return {"error": "Remote service timed out"}, HTTPStatus.GATEWAY_TIMEOUT
         return {"error": "Could not reach remote service"}, HTTPStatus.BAD_GATEWAY
     except (TimeoutError, socket.timeout):
         return {"error": "Remote service timed out"}, HTTPStatus.GATEWAY_TIMEOUT

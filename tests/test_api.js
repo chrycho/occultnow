@@ -53,6 +53,30 @@ async function run() {
   let error;
   try { await failingDay.searchEvents(query); } catch (e) { error = e; }
   check(error?.message === "Second day offline", "Should reject partial multi-day results");
+  const timeout = { ok: false, status: 504, json: async () => ({ error: "Remote service timed out" }) };
+  const failedDate = calls[0].date_time_after.slice(0, 10);
+  const attempts = [], retries = [];
+  let unavailable = true;
+  const resumable = createApi({}, async url => {
+    const date = JSON.parse(url.split("?")[1]).date_from;
+    attempts.push(date);
+    return unavailable && date === failedDate ? timeout : response({events: [fixture.event]});
+  });
+  let failure;
+  try {
+    await resumable.searchEvents(query, (_, __, date) => { if (date) retries.push(date); });
+  } catch (e) { failure = e; }
+  check(failure?.message.includes(failedDate) && attempts.length === 3 && retries[0] === failedDate,
+    "Retry only the failed day once and report its date");
+  unavailable = false;
+  const resumed = await resumable.searchEvents(query);
+  check(attempts.length === 4 && attempts[3] === failedDate && resumed.events.length === 1,
+    "Resume without reloading the successful day or duplicating events");
+  await resumable.searchEvents(query);
+  check(attempts.length === 6, "A successful search clears recovery data");
+  let n = 0;
+  const transient = createApi({}, async () => ++n === 1 ? timeout : response({ events: [fixture.event] }));
+  check((await transient.searchEvents(query)).events.length === 1 && n === 3, "Transient timeout recovers automatically");
   for (const bad of [{ results: [], count: 2 }, { results: [{}], next: 1 }, { results: [], pageParam: 3 }]) {
     const api = createApi({mode:"direct"}, async () => response(bad));
     let rejected = false;

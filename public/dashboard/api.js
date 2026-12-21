@@ -98,7 +98,9 @@ function createApi({ mode = "proxy", proxyOrigin = "" }, request = fetch) {
     const response = await request(url, { cache: "no-store" });
     if (!response.ok) {
       const error = await response.json().catch(() => null);
-      throw new Error(error?.error || `HTTP ${response.status}`);
+      const failure = new Error(error?.error || `HTTP ${response.status}`);
+      failure.status = response.status;
+      throw failure;
     }
     return response.json();
   }
@@ -110,43 +112,76 @@ function createApi({ mode = "proxy", proxyOrigin = "" }, request = fetch) {
     return data;
   }
 
-  // O Portal pode omitir eventos de dias posteriores em buscas geográficas.
-  // Fixe o intervalo uma vez e só entregue a lista após validar todos os dias.
+  // Retenha apenas dias completos de uma busca interrompida nesta sessão.
+  // A chave inclui os filtros e a data UTC, sem reaproveitar outro sítio.
+  let interrupted = null;
+
   async function searchEvents(query, onProgress) {
     const { start, end } = searchInterval(query);
     if (!Number.isFinite(start) || !Number.isFinite(end)) throw new Error("Invalid date range");
-    const events = [];
-    let pages = 0, cached = true;
     const firstDay = Math.floor(start / DAY_MS) * DAY_MS;
     const total = Math.ceil((end - firstDay) / DAY_MS);
-    let done = 0;
+    const key = query.toString();
+    const completed = interrupted?.key === key ? interrupted.days : new Map();
+    const current = { key, days: completed };
+    interrupted = current;
+    const events = [];
+    let pages = 0, cached = true, done = 0;
+
+    async function loadDay(date) {
+      const saved = completed.get(date);
+      if (saved && Date.now() < saved.expires) return { ...saved.result, cached: true };
+      const params = new URLSearchParams(query);
+      params.delete("period");
+      params.set("timezone", "UTC");
+      params.set("date_from", date);
+      params.set("date_to", date);
+      const result = await searchDay(params);
+      if (result.events.some(event => !Number.isFinite(Date.parse(event?.date_time)))) {
+        throw new Error("Invalid event date from server");
+      }
+      if (completed.size >= 32) completed.delete(completed.keys().next().value);
+      completed.set(date, { result, expires: Date.now() + 600000 });
+      return result;
+    }
+
+    // Termine o par antes de repetir, para não sobrecarregar o Portal.
     onProgress?.(done, total);
     for (let day = firstDay; day < end; day += 2 * DAY_MS) {
       const batch = [day];
       if (day + DAY_MS < end) batch.push(day + DAY_MS);
-      const results = await Promise.all(batch.map(async instant => {
-        const date = new Date(instant).toISOString().slice(0, 10);
-        const params = new URLSearchParams(query);
-        params.delete("period");
-        params.set("timezone", "UTC");
-        params.set("date_from", date);
-        params.set("date_to", date);
-        const result = await searchDay(params);
+      const dates = batch.map(t => new Date(t).toISOString().slice(0, 10));
+      const results = await Promise.allSettled(dates.map(async date => {
+        const result = await loadDay(date);
         done++;
         onProgress?.(done, total);
         return result;
       }));
-      for (const [index, result] of results.entries()) {
+      for (const [index, outcome] of results.entries()) {
         const midnight = batch[index];
+        let result = outcome.value;
+        if (outcome.status === "rejected") {
+          if (outcome.reason?.status !== 504) throw outcome.reason;
+          const date = dates[index];
+          onProgress?.(done, total, date);
+          try {
+            result = await loadDay(date);
+          } catch (error) {
+            if (error.status !== 504) throw error;
+            throw new Error(`LIneA timed out twice for ${date} UTC. Tap Retry to resume the search.`);
+          }
+          done++;
+          onProgress?.(done, total);
+        }
         pages += result.pages ?? 1;
         cached = cached && !!result.cached;
         for (const event of result.events) {
           const instant = Date.parse(event.date_time);
-          if (!Number.isFinite(instant)) throw new Error("Invalid event date from server");
           if (instant >= Math.max(start, midnight) && instant < Math.min(end, midnight + DAY_MS)) events.push(event);
         }
       }
     }
+    if (interrupted === current) interrupted = null;
     return { events, count: events.length, pages, cached };
   }
 

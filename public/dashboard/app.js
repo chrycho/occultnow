@@ -1057,6 +1057,7 @@
 
   // Consulta o intervalo completo; o servidor reúne todas as páginas antes de responder.
   async function refreshEvents(force = false, background = false) {
+    if (background && state.searchStatus === "searching") return;
     const loc = searchCoordinates();
     if (!loc) { state.searchStatus = "idle"; state.loading = false; state.dataStatus = state.events.length ? "saved" : "idle"; setConnection("idle", "Location required", "Enter valid coordinates"); if (!force) showToast("Choose an observation location before searching."); saveSnapshot(); render(); return }
     state.searchStatus = "searching";
@@ -1071,9 +1072,11 @@
       if (state.periodPreset === "custom") { q.set("date_from", state.searchStartDate); q.set("date_to", state.searchEndDate) } else q.set("period", state.periodPreset);
       const queryKey = `details-v2:${q.toString()}`;
       const selectedId = queryKey === state.lastQueryKey ? current()?.id : null;
-      const p = await api.searchEvents(q, (done, total) => {
-        if (background || total < 2) return;
-        state.searchProgress = `${done} of ${total} UTC days checked`;
+      const p = await api.searchEvents(q, (done, total, retryDate) => {
+        if (background) return;
+        state.searchProgress = retryDate
+          ? `Retrying ${retryDate} UTC after timeout…`
+          : `${done} of ${total} UTC days checked`;
         const progress = $("view").querySelector?.("[data-progress]");
         if (progress) progress.textContent = state.searchProgress;
       });

@@ -1,5 +1,6 @@
 import os
 import unittest
+import urllib.error
 from unittest.mock import patch
 
 from wsgi import application
@@ -23,6 +24,12 @@ class RenderServiceTests(unittest.TestCase):
         self.assertEqual(allowed["headers"]["Cache-Control"], "no-store")
         for result in (self.request("/api/health", "https://other.github.io"), self.request("/", origin)):
             self.assertNotIn("Access-Control-Allow-Origin", result["headers"])
+
+    def test_remote_timeouts_are_retryable(self):
+        for error in (TimeoutError(), urllib.error.URLError(TimeoutError()),
+                      urllib.error.HTTPError("url", 504, "Timeout", {}, None)):
+            with self.subTest(error=error), patch("server.get_json", side_effect=error):
+                self.assertEqual(self.request("/api/events/example")["status"], "504 Gateway Timeout")
 
     def test_static_and_head(self):
         self.assertIn(b"manifest.webmanifest", self.request("/")["body"])
