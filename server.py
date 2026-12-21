@@ -183,8 +183,52 @@ def cached(url,loader):
         found=_cache.get(url)
         if found and now-found[0]<CACHE_SECONDS:return found[1],True
     value=loader(url)
-    with _lock:_cache[url]=(now,value)
+    with _lock:
+        for key, (created, _) in list(_cache.items()):
+            if now - created >= CACHE_SECONDS:
+                del _cache[key]
+        if len(_cache) >= 32:
+            del _cache[next(iter(_cache))]
+        _cache[url] = (now, value)
     return value,False
+
+def api_response(path, query):
+    """Rotas comuns ao servidor local e à aplicação WSGI."""
+    try:
+        if path == "/api/health":
+            return {"ok": True}, HTTPStatus.OK
+        if path == "/api/events":
+            url = event_url(urllib.parse.parse_qs(query))
+            payload, hit = cached(url, get_all_events)
+        else:
+            match = re.fullmatch(r"/api/events/([^/]+)(/paths)?", path)
+            if not match:
+                return {"error": "Unknown API route"}, HTTPStatus.NOT_FOUND
+            identifier = urllib.parse.unquote(match[1])
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", identifier):
+                raise ValueError("Invalid event identifier")
+            paths = bool(match[2])
+            url = f"{API_URL}{identifier}/" + ("get_occultation_paths/" if paths else "")
+            value, hit = cached(url, get_event_paths if paths else get_event_details)
+            payload = {"paths" if paths else "event": value}
+        return {**payload, "cached": hit, "source": "LIneA Solar System Portal"}, HTTPStatus.OK
+    except json.JSONDecodeError:
+        return {"error": "Invalid remote response"}, HTTPStatus.BAD_GATEWAY
+    except ValueError as exc:
+        return {"error": str(exc)}, HTTPStatus.BAD_REQUEST
+    except (PaginationError, EventDetailsError) as exc:
+        return {"error": str(exc)}, HTTPStatus.BAD_GATEWAY
+    except urllib.error.HTTPError as exc:
+        return {"error": f"Remote service returned HTTP {exc.code}"}, HTTPStatus.BAD_GATEWAY
+    except urllib.error.URLError:
+        return {"error": "Could not reach remote service"}, HTTPStatus.BAD_GATEWAY
+    except (TimeoutError, socket.timeout):
+        return {"error": "Remote service timed out"}, HTTPStatus.GATEWAY_TIMEOUT
+    except OverflowError:
+        return {"error": "Date out of range"}, HTTPStatus.BAD_REQUEST
+    except Exception:
+        return {"error": "Unexpected server error"}, HTTPStatus.INTERNAL_SERVER_ERROR
+
 
 class Handler(SimpleHTTPRequestHandler):
     # Também serve os arquivos estáticos da pasta do dashboard.
@@ -193,29 +237,16 @@ class Handler(SimpleHTTPRequestHandler):
     def send_json(self,p,status=HTTPStatus.OK):
         body=json.dumps(p,ensure_ascii=False).encode();self.send_response(status);self.send_header("Content-Type","application/json; charset=utf-8");self.send_header("Content-Length",str(len(body)));self.send_header("Cache-Control","no-store");self.end_headers();self.wfile.write(body)
     def do_GET(self):
-        parsed=urllib.parse.urlparse(self.path)
-        try:
-            # Endpoints locais consumidos pelo dashboard.
-            if parsed.path=="/api/health":self.send_json({"ok":True});return
-            if parsed.path=="/api/events":
-                url=event_url(urllib.parse.parse_qs(parsed.query));p,was_cached=cached(url,get_all_events);self.send_json({**p,"cached":was_cached,"source":"LIneA Solar System Portal"});return
-            detail_match=re.fullmatch(r"/api/events/([^/]+)(/paths)?",parsed.path)
-            if detail_match:
-                identifier=urllib.parse.unquote(detail_match[1])
-                if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",identifier):raise ValueError("Invalid event identifier")
-                is_path=bool(detail_match[2])
-                url=f"{API_URL}{identifier}/"+("get_occultation_paths/" if is_path else "")
-                payload,was_cached=cached(url,get_event_paths if is_path else get_event_details)
-                self.send_json({"paths" if is_path else "event":payload,"cached":was_cached,"source":"LIneA Solar System Portal"});return
-            if parsed.path=="/":self.path="/index.html"
-            super().do_GET()
-        except ValueError as exc:self.send_json({"error":str(exc)},HTTPStatus.BAD_REQUEST)
-        except PaginationError as exc:self.send_json({"error":str(exc)},HTTPStatus.BAD_GATEWAY)
-        except EventDetailsError as exc:self.send_json({"error":str(exc)},HTTPStatus.BAD_GATEWAY)
-        except urllib.error.HTTPError as exc:self.send_json({"error":f"Remote service returned HTTP {exc.code}"},HTTPStatus.BAD_GATEWAY)
-        except urllib.error.URLError as exc:self.send_json({"error":f"Could not reach remote service: {exc.reason}"},HTTPStatus.BAD_GATEWAY)
-        except (TimeoutError,socket.timeout):self.send_json({"error":"Remote service timed out"},HTTPStatus.GATEWAY_TIMEOUT)
-        except Exception as exc:self.send_json({"error":f"Unexpected server error: {exc}"},HTTPStatus.INTERNAL_SERVER_ERROR)
+        parsed = urllib.parse.urlsplit(self.path)
+        if parsed.path.startswith("/api/"):
+            self.send_json(*api_response(parsed.path, parsed.query))
+            return
+        super().do_GET()
+
+    def log_request(self, code="-", size="-"):
+        # Evita registrar coordenadas na saída do servidor local.
+        self.log_message("%s %s %s", self.command, self.path.partition("?")[0], code)
+
     def end_headers(self):self.send_header("Referrer-Policy","no-referrer");self.send_header("X-Frame-Options","SAMEORIGIN");self.send_header("Cache-Control","no-store, no-cache, must-revalidate, max-age=0");self.send_header("Pragma","no-cache");self.send_header("Expires","0");super().end_headers()
 
 def main():

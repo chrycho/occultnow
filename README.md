@@ -11,10 +11,54 @@ para servir a interface e consultar a API do Portal. A interface está em inglê
 com controles voltados ao uso por toque e layout de até 480 px de largura,
 centralizado em telas maiores.
 
-O objetivo é permitir o uso por navegador em diferentes sistemas operacionais.
-Atualmente, a execução depende de um computador ou outro equipamento executando
-`server.py`; não há aplicativo nativo, instalação PWA completa ou configuração de
-hospedagem em produção neste repositório.
+## PWA e hospedagem
+
+Por padrão, a interface e o proxy Python usam a mesma origem. O projeto pode ser
+executado localmente sem conta em serviços externos. A publicação é separada.
+
+### Render Free
+
+1. Envie o repositório para o GitHub. No Render, crie um **Blueprint** a partir
+   desse repositório e selecione a branch com o arquivo [render.yaml](render.yaml).
+2. Confira o plano Free e o nome disponível. O serviço instala o Waitress,
+   executa a aplicação WSGI na porta definida pelo Render e usa
+   `/api/health` para verificar o processo. Essa rota não testa o LIneA.
+3. Abra o endereço HTTPS atribuído pelo Render. Cadastre um sítio e confira
+   uma busca e seus detalhes. O primeiro acesso após suspensão pode demorar.
+   O Blueprint deixa atualizações automáticas desligadas para controlar o lançamento.
+
+Para reproduzir o serviço localmente, em um ambiente virtual ativo, execute
+`python3 -m pip install -r requirements.txt` e depois
+`waitress-serve --listen=127.0.0.1:8000 wsgi:application`.
+
+### GitHub Pages e Portal LIneA
+
+Se a página pessoal apenas apontar para a aplicação, use o link HTTPS do Render.
+Para hospedar a interface no GitHub Pages, publique **o conteúdo** de
+`public/dashboard/` na subpasta desejada, incluindo ícones, licenças e módulos.
+Na cópia publicada, ajuste [config.js](public/dashboard/config.js) para
+`{ mode: "proxy", proxyOrigin: "https://SEU-SERVICO.onrender.com" }`.
+Defina no Render a variável `FRONTEND_ORIGIN=https://SEU-USUARIO.github.io`
+com a origem exata do site, sem caminho ou barra final. Para domínio personalizado,
+use a origem HTTPS desse domínio. CORS permite a leitura pelo navegador e não
+restringe clientes externos. O GitHub Pages serve somente a parte estática.
+
+Na mesma origem de `https://solarsystem.linea.org.br`, ou após liberação de
+CORS pelo Portal, publique os mesmos arquivos com `{ mode: "direct" }`.
+O navegador consulta o Portal, converte os filtros, percorre as páginas e
+valida as respostas. O Python passa a ser dispensável nesse ambiente.
+Ao mudar de origem, os sítios e resultados do navegador permanecem na origem anterior.
+
+### Instalação e uso offline
+
+Abra a aplicação com conexão, em HTTPS ou localhost. Use a opção de instalação
+do navegador ou **Adicionar à Tela de Início**. Depois que o service worker
+terminar a instalação, reabra o endereço inicial sem rede para consultar a
+última lista salva. Novas buscas, detalhes e trajetórias exigem conexão.
+O cache de arquivos se limita à subpasta do PWA. Ao adicionar arquivos usados
+offline, atualize a lista e a versão em `service-worker.js`.
+A fonte [Material Icons](https://github.com/google/material-design-icons)
+é distribuída localmente com a licença Apache 2.0 em `vendor/material-icons/`.
 
 ## Estrutura do projeto
 
@@ -22,11 +66,19 @@ hospedagem em produção neste repositório.
 occultnow/
 ├── AGENTS.md                    # Diretrizes de organização e manutenção
 ├── README.md
+├── render.yaml                  # Blueprint do Render Free
+├── requirements.txt             # Dependência WSGI
+├── wsgi.py                      # Entrada do Waitress
 ├── server.py                    # Servidor HTTP, filtros, paginação e cache
 ├── public/
 │   └── dashboard/
 │       ├── index.html           # Estrutura da interface e formulários
 │       ├── styles.css           # Layout, temas e animações
+│       ├── api.js               # Busca, detalhes e trajetórias
+│       ├── config.js            # Modo e origem do proxy
+│       ├── manifest.webmanifest # Instalação
+│       ├── service-worker.js    # Abertura offline
+│       ├── icons/               # Ícones do PWA
 │       ├── app.js               # Estado, buscas, renderização e persistência
 │       ├── local-circumstances.js # Cálculo local independente da interface
 │       └── vendor/linea-occultation/ # Rotinas astronômicas do LIneA e licença
@@ -43,7 +95,7 @@ occultnow/
 ```
 
 Não há etapa de compilação, empacotador JavaScript, banco de dados ou dependências
-Python de terceiros exigidas pelo servidor. Diretórios `__pycache__` são gerados
+Python de terceiros exigidas por `python3 server.py`. Diretórios `__pycache__` são gerados
 pelo Python e não fazem parte da aplicação.
 
 ## Organização do código
@@ -600,14 +652,12 @@ preserva essa identificação. Falhas de busca exibem um aviso persistente na Ho
 e na List com a mensagem retornada pelo servidor e um botão **Retry**. Respostas
 inválidas não são interpretadas como buscas vazias e não apagam eventos reais.
 
-Os dados armazenados podem continuar visíveis quando a página já está aberta e a
-conexão cai. Isso não garante a abertura offline: não há service worker para
-armazenar HTML, CSS e JavaScript, e o servidor envia cabeçalhos que desabilitam o
-cache HTTP desses arquivos.
+A reabertura offline usa os arquivos do service worker e o snapshot do navegador.
+Limpar os dados do site apaga esses dados e as preferências.
 
 ## Integração com a API do LIneA
 
-O fluxo atual é:
+Fluxo no modo padrão `proxy`
 
 ```text
 Navegador
@@ -627,9 +677,8 @@ O endereço remoto está definido em `API_URL`, dentro de `server.py`:
 https://solarsystem.linea.org.br/api/occultations/
 ```
 
-Não existe configuração por variável de ambiente no código atual. O navegador
-consulta `/api/events` e suas rotas de detalhes na raiz da origem. Uma futura
-integração sob um subcaminho do Portal precisará considerar esses caminhos absolutos.
+O modo direto em `api.js` usa o mesmo endereço remoto. A configuração da
+origem do proxy e do CORS está descrita em **PWA e hospedagem**.
 
 ### Parâmetros da API local
 
@@ -703,8 +752,8 @@ repetições desses períodos geralmente produzem chaves diferentes e não reapr
 o cache. Buscas personalizadas idênticas podem reutilizá-lo.
 
 Cada requisição remota usa timeout de 45 segundos. Não há limite de tempo global
-para a soma das páginas, política automática de repetição ou limite de tamanho do
-dicionário de cache.
+para a soma das páginas, nem repetição automática. O cache mantém até 32 entradas e descarta
+as vencidas na próxima gravação.
 
 Os dados individuais de cada evento e sua trajetória também usam cache de
 10 minutos no servidor, em entradas independentes da busca paginada. O servidor
@@ -766,6 +815,8 @@ Execute os comandos a partir da raiz do projeto.
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+Com GJS instalado, `test_api.py` também executa `test_api.js` para comparar os dois modos com os mesmos dados, incluindo a mudança de horário de verão.
 
 Os testes Python cobrem:
 
@@ -833,20 +884,12 @@ sistemas operacionais.
 6. Simule indisponibilidade da consulta e confira a preservação dos dados.
 7. Teste no dispositivo de destino; verifique GPS apenas em contexto seguro.
 
-## Limitações atuais e hospedagem futura
+## Limitações atuais
 
-- O servidor usa `ThreadingHTTPServer` e `SimpleHTTPRequestHandler`, com arquivos
-  estáticos e endpoints no mesmo processo. Não há entrada WSGI/ASGI ou configuração
-  de produção.
-- Não há autenticação, TLS/HTTPS configurado, controle de acesso ou isolamento entre
-  usuários no backend. A execução padrão escuta nas interfaces de rede do equipamento.
-- A integração ao Solar System Portal ainda será definida. O repositório não inclui
-  publicação, domínio, proxy reverso, contêiner ou serviço de inicialização automática.
+- O servidor local usa HTTP. Para o Render, use a entrada WSGI com HTTPS da plataforma.
+- A API é pública, sem autenticação ou limite de requisições por usuário.
 - A aba **Your Events** está em desenvolvimento.
-- Não há service worker, manifesto de instalação PWA ou garantia de abertura offline.
-- Ícones Material Icons são carregados de `fonts.googleapis.com`; a aparência dos
-  ícones depende desse recurso externo estar disponível ou previamente armazenado
-  pelo navegador.
+
 - Buscas grandes carregam todos os eventos em memória e renderizam a lista inteira.
 - O atalho **NEXT MONTH** ainda exibe um aviso genérico de que buscas longas podem
   estar incompletas. Esse aviso não é uma medição da resposta recebida; a paginação
