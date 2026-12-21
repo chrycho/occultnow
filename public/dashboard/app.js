@@ -1421,6 +1421,7 @@
   const tick = () => { if (state.view === "home" && !state.loading && !state.detailsSheetOpen) updateHomeClock() };
 
   // Inicialização da aplicação.
+  $("appVersion").textContent = APP_VERSION;
   populateTimeZoneOptions(); setTheme(document.documentElement.dataset.theme); tick(); setInterval(tick, 1000);
   restore(); restoreSnapshot(); requestWakeLock();
   state.loading = false;
@@ -1428,7 +1429,7 @@
 })();
 
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("./service-worker.js").catch(error => {
+  navigator.serviceWorker.register("./service-worker.js", { updateViaCache: "none" }).catch(error => {
     console.warn("Offline support unavailable", error);
   });
 }
