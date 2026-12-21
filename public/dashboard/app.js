@@ -830,7 +830,6 @@
       const clock = time ? String(hour % 12 || 12).padStart(2, "0") + time.slice(2) + (hour < 12 ? " AM" : " PM") : "";
       const label = time ? day + "\n" + clock : "Choose date";
       $(id + "Display").textContent = label;
-      $(id + "Button").setAttribute("aria-label", (id === "searchStartDate" ? "From " : "To ") + label);
     }
     $("dateHelp").hidden = true;
   }
@@ -843,7 +842,7 @@
       render();
       $("dateHelp").textContent = "Choose valid local times. To must be later than From.";
       $("dateHelp").hidden = false;
-      $("searchStartDateButton").focus();
+      $("searchStartDate").focus();
       return false;
     }
     state.searchStartDate = from.toISOString();
@@ -851,9 +850,6 @@
     return true;
   }
 
-  function openDatePicker(id) {
-    const input = $(id); try { if (typeof input.showPicker === "function") input.showPicker(); else input.click() } catch { input.click() }
-  }
   function updatePreferenceSummaries() {
     const dates = { dmy: "dd/mm/yyyy", mdy: "mm/dd/yyyy", iso: "yyyy-mm-dd" };
     $("dateTimeSummary").textContent = `${timeLabel()} · ${dates[state.dateFormat]} · ${state.hourFormat.toUpperCase()}`;
@@ -1388,8 +1384,10 @@
   $("deleteLocationButton").onclick = deleteEditedLocation;
   $("metricUnitsButton").onclick = () => { setUnitSystem("metric"); save() }; $("imperialUnitsButton").onclick = () => { setUnitSystem("imperial"); save() };
   $("dateDmyButton").onclick = () => { setDateFormat("dmy"); save() }; $("dateMdyButton").onclick = () => { setDateFormat("mdy"); save() }; $("dateIsoButton").onclick = () => { setDateFormat("iso"); save() };
-  $("searchStartDate").onchange = updateDateDisplays; $("searchEndDate").onchange = updateDateDisplays;
-  $("searchStartDateButton").onclick = () => openDatePicker("searchStartDate"); $("searchEndDateButton").onclick = () => openDatePicker("searchEndDate");
+  for (const id of ["searchStartDate", "searchEndDate"]) {
+    $(id).oninput = updateDateDisplays;
+    $(id).onchange = updateDateDisplays;
+  }
   $("utcTimeButton").onclick = () => { state.timeMode = "UTC"; updateTimeButtons(); tick(); render(); save() }; $("localTimeButton").onclick = () => { state.timeMode = "LOCAL"; updateTimeButtons(); tick(); render(); save() };
   $("hour24Button").onclick = () => { state.hourFormat = "24h"; updateHourFormatButtons(); tick(); render(); save() }; $("hour12Button").onclick = () => { state.hourFormat = "12h"; updateHourFormatButtons(); tick(); render(); save() };
   $("searchAction").onclick = () => {

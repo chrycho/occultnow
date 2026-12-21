@@ -53,21 +53,21 @@
             <label>
               <small>From</small>
               <span class="date-input">
-                <button type="button" id="searchStartDateButton" aria-label="Choose start date and time">
+                <span class="date-display" aria-hidden="true">
                   <span id="searchStartDateDisplay">—</span>
                   <i class="material-icons">calendar_today</i>
-                </button>
-                <input id="searchStartDate" type="datetime-local" tabindex="-1" aria-hidden="true">
+                </span>
+                <input id="searchStartDate" type="datetime-local" aria-describedby="dateHelp">
               </span>
             </label>
             <label>
               <small>To</small>
               <span class="date-input">
-                <button type="button" id="searchEndDateButton" aria-label="Choose end date and time">
+                <span class="date-display" aria-hidden="true">
                   <span id="searchEndDateDisplay">—</span>
                   <i class="material-icons">calendar_today</i>
-                </button>
-                <input id="searchEndDate" type="datetime-local" tabindex="-1" aria-hidden="true">
+                </span>
+                <input id="searchEndDate" type="datetime-local" aria-describedby="dateHelp">
               </span>
             </label>
           </div>

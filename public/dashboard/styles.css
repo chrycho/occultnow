@@ -976,7 +976,7 @@ button {
 .range-line output,
 .site-setting-value input,
 .site-setting-value select,
-.date-input>button {
+.date-display {
     font-variant-numeric: tabular-nums
 }
 
@@ -2550,7 +2550,7 @@ button {
     display: block
 }
 
-.date-input>button {
+.date-display {
     width: 100%;
     min-height: 42px;
     display: flex;
@@ -2566,31 +2566,45 @@ button {
     text-align: left
 }
 
-.date-input>button span {
+.date-display span {
     white-space: pre-line;
     line-height: 1.35
 }
 
-.date-input>button:focus-visible {
+.date-input:focus-within .date-display {
     outline: 0;
     border-color: var(--mint);
     box-shadow: 0 0 0 2px var(--accent-soft)
 }
 
-.date-input>button i {
+.date-display i {
     color: var(--mint);
     font-size: 1.0625rem
 }
 
 .date-input input[type=datetime-local] {
     position: absolute;
-    width: 1px;
-    height: 1px;
-    right: 8px;
-    bottom: 4px;
+    inset: 0;
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    margin: 0;
+    padding: 0;
     opacity: 0;
-    pointer-events: none;
+    cursor: pointer;
+    font-size: 16px;
     color-scheme: inherit
+}
+
+/* Nos navegadores com indicador separado, toda a caixa abre o calendário. */
+.date-input input::-webkit-calendar-picker-indicator {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    cursor: pointer
 }
 
 .date-line {
