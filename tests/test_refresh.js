@@ -14,7 +14,9 @@ function assert(condition, message) {
 
 // GJS has no browser URLSearchParams; only the operations used by refreshEvents.
 class SearchParams {
-    constructor(values) { this.values = {...values}; }
+    constructor(values) { this.values = {...(values.values ?? values)}; }
+    get(key) { return this.values[key]; }
+    delete(key) { delete this.values[key]; }
     set(key, value) { this.values[key] = value; }
     toString() {
         return Object.entries(this.values).map(([key, value]) =>
@@ -35,13 +37,18 @@ async function run() {
         searchCoordinates: () => ({latitude: -23, longitude: -46}),
         $: () => ({value: '', checked: true}), toKm: value => value,
         current: () => state.events[state.event],
-        fetch: async (url) => { requests.push(url); return response; },
+        fetch: async (url) => {
+            requests.push(url);
+            const data = await response.json();
+            if (data.events) data.events = data.events.map(e => ({...e, date_time: '2027-06-15T12:00:00Z'}));
+            return {...response, json: async () => data};
+        },
         demoEvents: [{id: 'demo-1'}],
         setStatus() {}, setConnection() {}, showToast() {}, saveSnapshot() {},
         save() {}, updateSearchLocationUI() {}, render() {},
         console: {warn() {}},
     };
-    context.api = new Function(ByteArray.toString(GLib.file_get_contents('public/dashboard/api.js')[1]) + '\nreturn createApi;')()({}, context.fetch);
+    context.api = new Function('URLSearchParams', ByteArray.toString(GLib.file_get_contents('public/dashboard/api.js')[1]) + '\nreturn createApi;')(SearchParams)({}, context.fetch);
     const refresh = new Function('context', `with (context) { return (${refreshSource}); }`)(context);
 
     await refresh();
@@ -54,7 +61,7 @@ async function run() {
     await refresh(true);
     assert(state.events.length === 3 && state.events[0].id === 'new', 'Refresh replaces results, including earlier additions');
     assert(context.current().id === 'b', 'Preserves the selected event when still present');
-    assert(!requests[1].includes('after='), 'Repeated searches do not use a timestamp cursor');
+    assert(!requests[2].includes('after='), 'Repeated searches do not use a timestamp cursor');
 
     const saved = state.events;
     response = {ok: false, json: async () => ({error: 'Page 2 failed'})};

@@ -2,7 +2,7 @@
 const read = path => imports.byteArray.toString(imports.gi.GLib.file_get_contents(path)[1]);
 const fixture = JSON.parse(read(ARGV[0]));
 class Params extends Map {
-  constructor(values) { super(Object.entries(values)); }
+  constructor(values) { super(values instanceof Map ? values : Object.entries(values)); }
   toString() { return JSON.stringify(Object.fromEntries(this)); }
 }
 const createApi = new Function("URLSearchParams", read("public/dashboard/api.js") + "\nreturn createApi;")(Params);
@@ -18,7 +18,7 @@ async function run() {
   const direct = createApi({mode:"direct"}, async url => {
     if (url.includes("?")) {
       calls.push(JSON.parse(url.split("?")[1]));
-      return response(fixture.pages[calls.length - 1]);
+      return response(fixture.pages[calls.at(-1).page - 1]);
     }
     check(url.endsWith("/" + fixture.event.id + "/") || url.endsWith("/get_occultation_paths/"), "Detail URL");
     return response(url.endsWith("/get_occultation_paths/") ? fixture.paths : fixture.event);
@@ -26,16 +26,33 @@ async function run() {
   const query = new Params(fixture.query);
   for (const [method, arg] of [["searchEvents", query], ["getEventDetails", fixture.event.id], ["getEventPaths", fixture.event.id]]) {
     const a = await proxy[method](arg), b = await direct[method](arg);
+    if (method === "searchEvents") check(a.events.length === 2, "Both results within the interval");
     check(JSON.stringify(a, sorted) === JSON.stringify(b, sorted), method + " differs from proxy");
   }
-  check(calls.length === 2, "Expected two pages");
+  check(calls.length === 4, "Expected two pages for each UTC day");
+  calls.sort((a, b) => a.date_time_after.localeCompare(b.date_time_after) || a.page - b.page);
   calls.forEach((params, i) => {
-    check(params.page === i + 1, "Page sequence");
+    check(params.page === i % 2 + 1, "Page sequence");
     for (const [key, expected] of Object.entries(fixture.filters)) {
-      const matches = key.startsWith("date_time") ? Date.parse(params[key]) === Date.parse(expected) : String(params[key]) === expected;
+      const day = Math.floor(Date.parse(fixture.filters.date_time_after) / 86400000) + Math.floor(i / 2);
+      const matches = key.startsWith("date_time")
+        ? Date.parse(params[key]) === (day + Number(key === "date_time_before")) * 86400000
+        : String(params[key]) === expected;
       check(matches, key + " differs from proxy");
     }
   });
+  const start = Date.parse(fixture.filters.date_time_after), end = Date.parse(fixture.filters.date_time_before);
+  const days = createApi({}, async () => response({events: [start - 1, start, end - 1, end].map(t => ({date_time: new Date(t).toISOString()}))}));
+  const times = (await days.searchEvents(query)).events.map(e => Date.parse(e.date_time));
+  check(times.join() === [start, end - 1].join(), "Local boundaries or duplicate dates");
+  const failingDay = createApi({}, async url => {
+    const params = JSON.parse(url.split("?")[1]);
+    if (params.date_from === calls[2].date_time_after.slice(0, 10)) throw new Error("Second day offline");
+    return response({ events: [fixture.event] });
+  });
+  let error;
+  try { await failingDay.searchEvents(query); } catch (e) { error = e; }
+  check(error?.message === "Second day offline", "Should reject partial multi-day results");
   for (const bad of [{ results: [], count: 2 }, { results: [{}], next: 1 }, { results: [], pageParam: 3 }]) {
     const api = createApi({mode:"direct"}, async () => response(bad));
     let rejected = false;

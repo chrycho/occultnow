@@ -15,6 +15,7 @@ class ApiParity(unittest.TestCase):
     def test_direct_and_proxy(self):
         directory = Path("tests/fixtures/local-circumstances")
         event, paths = (json.loads((directory / name).read_text()) for name in ("event.json", "paths.json"))
+        event["date_time"] = "2026-03-08T12:00:00Z"
         pages = [{"count": 2, "next": 2, "results": [event]},
                  {"count": 2, "next": None, "results": [dict(event, id="other")]}]
         url = server.API_URL + event["id"] + "/"

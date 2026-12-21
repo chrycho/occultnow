@@ -597,6 +597,14 @@ de sítio e data da busca foi removida. O sítio continua disponível no card da
 Home, na busca e nos detalhes locais. O instante da consulta permanece salvo
 internamente e é preservado quando uma atualização falha.
 
+O Portal pode omitir eventos de dias posteriores em consultas geográficas de
+vários dias. Nos modos direto e proxy, a interface fixa o intervalo no início da
+busca e consulta dias UTC completos em lotes de até dois dias simultâneos.
+Cada dia possui paginação própria. A lista inclui somente instantes a partir
+do início escolhido e anteriores ao fim, sem duplicar a meia-noite. Uma busca
+de 24 horas pode consultar dois dias e uma de 30 dias, até 31. A API Python
+continua aceitando consultas individuais por intervalo.
+
 Cada busca consulta o intervalo completo e substitui a lista anterior quando
 concluída com sucesso. Não há atualização incremental baseada na data do último
 evento. Se o evento selecionado continuar presente numa repetição da mesma busca,

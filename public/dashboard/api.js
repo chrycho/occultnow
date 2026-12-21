@@ -8,6 +8,7 @@ const DAY_MS = 86400000;
 
 // Primeiro instante do dia local, inclusive em transições de horário de verão.
 function startOfDay(day, zone) {
+  if (zone === "UTC") return day;
   const fixed = /^UTC([+-])(\d\d):(\d\d)$/.exec(zone);
   if (fixed) {
     const minutes = (+fixed[2] * 60 + +fixed[3]) * (fixed[1] === "+" ? 1 : -1);
@@ -25,7 +26,7 @@ function startOfDay(day, zone) {
   return low;
 }
 
-function lineaFilters(query, now = Date.now()) {
+function searchInterval(query, now = Date.now()) {
   const days = { next24h: 1, nextweek: 7, nextmonth: 30 }[query.get("period")];
   let start = now, end = now + (days || 1) * DAY_MS;
   if (!days && (query.get("date_from") || query.get("date_to"))) {
@@ -34,6 +35,11 @@ function lineaFilters(query, now = Date.now()) {
     end = startOfDay(Date.parse(query.get("date_to")) + DAY_MS, zone);
     if (!(end > start)) throw new Error("Invalid date range");
   }
+  return { start, end };
+}
+
+function lineaFilters(query) {
+  const { start, end } = searchInterval(query);
   function number(key, low, high, fallback) {
     const raw = query.get(key);
     const value = raw == null || raw.trim() === "" ? NaN : Number(raw);
@@ -97,11 +103,45 @@ function createApi({ mode = "proxy", proxyOrigin = "" }, request = fetch) {
     return response.json();
   }
 
-  async function searchEvents(query) {
+  async function searchDay(query) {
     if (direct) return searchLinea(query, read);
     const data = await read(`${proxyOrigin}/api/events?${query}`);
     if (!Array.isArray(data?.events)) throw new Error("Invalid event response from the server. Please retry the search.");
     return data;
+  }
+
+  // O Portal pode omitir eventos de dias posteriores em buscas geográficas.
+  // Fixe o intervalo uma vez e só entregue a lista após validar todos os dias.
+  async function searchEvents(query) {
+    const { start, end } = searchInterval(query);
+    if (!Number.isFinite(start) || !Number.isFinite(end)) throw new Error("Invalid date range");
+    const events = [];
+    let pages = 0, cached = true;
+    const firstDay = Math.floor(start / DAY_MS) * DAY_MS;
+    for (let day = firstDay; day < end; day += 2 * DAY_MS) {
+      const batch = [day];
+      if (day + DAY_MS < end) batch.push(day + DAY_MS);
+      const results = await Promise.all(batch.map(instant => {
+        const date = new Date(instant).toISOString().slice(0, 10);
+        const params = new URLSearchParams(query);
+        params.delete("period");
+        params.set("timezone", "UTC");
+        params.set("date_from", date);
+        params.set("date_to", date);
+        return searchDay(params);
+      }));
+      for (const [index, result] of results.entries()) {
+        const midnight = batch[index];
+        pages += result.pages ?? 1;
+        cached = cached && !!result.cached;
+        for (const event of result.events) {
+          const instant = Date.parse(event.date_time);
+          if (!Number.isFinite(instant)) throw new Error("Invalid event date from server");
+          if (instant >= Math.max(start, midnight) && instant < Math.min(end, midnight + DAY_MS)) events.push(event);
+        }
+      }
+    }
+    return { events, count: events.length, pages, cached };
   }
 
   async function detail(id, kind) {
