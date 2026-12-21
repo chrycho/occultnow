@@ -22,7 +22,7 @@ def application(environ, start_response):
         headers.append(("Allow", "GET, HEAD"))
     elif path.startswith("/api/"):
         headers.extend([("Cache-Control", "no-store"), ("Vary", "Origin")])
-        allowed = os.getenv("FRONTEND_ORIGIN")
+        allowed = os.getenv("FRONTEND_ORIGIN", "https://chrycho.github.io")
         if allowed and allowed == environ.get("HTTP_ORIGIN"):
             headers.append(("Access-Control-Allow-Origin", allowed))
         data, status = api_response(path, environ.get("QUERY_STRING", ""))

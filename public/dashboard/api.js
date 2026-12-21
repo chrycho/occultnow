@@ -91,11 +91,57 @@ async function searchLinea(query, read) {
 }
 
 // A interface recebe o mesmo formato de dados em todas as hospedagens.
-function createApi({ mode = "proxy", proxyOrigin = "" }, request = fetch) {
+function createApi({ mode = "proxy", proxyOrigin = "" }, request = fetch, onConnection) {
   if (!["proxy", "direct"].includes(mode)) throw new Error("Invalid API mode");
   const direct = mode === "direct";
+  // Uma única verificação para buscas e detalhes simultâneos, sem acessar o LIneA.
+  let lastReady = 0, pendingHealth;
+  async function checkHealth() {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 90000);
+    try {
+      const response = await request(proxyOrigin + "/api/health", {
+        cache: "no-store", signal: controller.signal, headers: { Accept: "application/json" }
+      });
+      if (!response.ok || !(await response.json()).ok) throw new Error();
+      lastReady = Date.now();
+    } catch {
+      throw new Error("Could not connect to OccultNow. Check your connection and try again.");
+    } finally {
+      clearTimeout(timeout);
+      pendingHealth = null;
+    }
+  }
+
+  let waiting = 0, notice;
+  async function ensureReady(signal) {
+    if (Date.now() - lastReady < 14 * 60000) return;
+    if (!waiting++) notice = setTimeout(() => onConnection(true), 800);
+    let cancel;
+    try {
+      if (!pendingHealth) pendingHealth = checkHealth();
+      if (!signal) return await pendingHealth;
+      const cancelled = new Promise((_, reject) => {
+        cancel = () => reject(signal.reason || new Error("Cancelled"));
+        signal.addEventListener("abort", cancel, { once: true });
+      });
+      await Promise.race([pendingHealth, cancelled]);
+    } finally {
+      if (cancel) signal.removeEventListener("abort", cancel);
+      if (!--waiting) {
+        clearTimeout(notice);
+        onConnection(false);
+      }
+    }
+  }
+
   async function read(url, signal) {
+    if (!direct && proxyOrigin && onConnection) {
+      await ensureReady(signal);
+      if (signal?.aborted) throw signal.reason || new Error("Cancelled");
+    }
     const response = await request(url, { cache: "no-store", signal });
+    if (!direct && response.ok) lastReady = Date.now();
     if (!response.ok) {
       const error = await response.json().catch(() => null);
       const failure = new Error(error?.error || `HTTP ${response.status}`);

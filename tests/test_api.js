@@ -9,7 +9,35 @@ const createApi = new Function("URLSearchParams", read("public/dashboard/api.js"
 function check(ok, message) { if (!ok) throw new Error(message); }
 const sorted = (_, x) => x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x;
 const response = data => ({ ok: true, json: async () => data });
+async function testColdStart() {
+  const create = new Function("URLSearchParams", "AbortController", "setTimeout", "clearTimeout",
+    read("public/dashboard/api.js") + "\nreturn createApi;")(Params, class {}, () => 1, () => {});
+  const requests = [];
+  let wake, cancel;
+  const signal = {
+    addEventListener(_, fn) { cancel = fn; },
+    removeEventListener() { cancel = null; }
+  };
+  const client = create({proxyOrigin: "https://test.example"}, async url => {
+    requests.push(url);
+    if (url.endsWith("/health")) return new Promise(resolve => { wake = resolve; });
+    return response(fixture);
+  }, () => {});
+  check(!requests.length, "Unexpected wake-up at startup");
+  const search = client.searchEvents(new Params(fixture.query), null, {signal}).catch(e => e);
+  const detail = client.getEventDetails(fixture.event.id);
+  check(requests.length === 1 && wake, "Expected one shared health request");
+  signal.aborted = true;
+  cancel();
+  check((await search).message === "Cancelled", "Search did not stop during cold start");
+  wake(response({ok:true}));
+  await detail;
+  await client.getEventPaths(fixture.event.id);
+  check(requests.length === 3 && !requests.some(url => url.includes("?")), "Unexpected search or duplicate wake-up");
+}
+
 async function run() {
+  await testColdStart();
   const proxy = createApi({proxyOrigin: "https://test.example"}, async url => {
     check(url.startsWith("https://test.example/api/events"), "Configured proxy origin");
     return response(url.includes("?") ? fixture.result : fixture);

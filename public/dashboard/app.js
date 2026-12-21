@@ -1,5 +1,7 @@
 (() => {
-  const api = createApi(API_CONFIG);
+  const api = createApi(API_CONFIG, fetch, connecting => {
+    document.getElementById("serverConnection").hidden = !connecting;
+  });
   // Estado central da interface. Alterações nele são refletidas pela função render().
   const DEVICE_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const state = {

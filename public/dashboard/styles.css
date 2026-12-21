@@ -244,6 +244,30 @@ button {
 }
 
 /* Mensagem central breve, usada para confirmar ações sem nova consulta à API. */
+#serverConnection:not([hidden]) {
+    position: fixed;
+    z-index: 13;
+    top: calc(env(safe-area-inset-top, 0px) + 12px);
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: max-content;
+    max-width: calc(100% - 24px);
+    padding: 10px 16px;
+    border: 1px solid var(--accent-border);
+    border-radius: 16px;
+    background: var(--row-bg);
+    color: var(--muted);
+    box-shadow: var(--card-shadow);
+    font-size: var(--font-xs);
+    pointer-events: none
+}
+
+#serverConnection img { border-radius: 10px }
+#serverConnection b { color: var(--text); font-size: var(--font-sm) }
+
 .toast {
     position: absolute;
     z-index: 12;

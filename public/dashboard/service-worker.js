@@ -1,6 +1,8 @@
 // Cada instalação gerencia apenas o cache da sua subpasta.
 const prefix = "occultnow:" + self.registration.scope + ":";
-const version = prefix + "v2";
+const release = "occultnow-release";
+const published = /^[a-f0-9]{40}$/.test(release);
+const version = prefix + (published ? release : "v3");
 const assets = [
   "index.html", "styles.css", "config.js", "api.js", "app.js", "manifest.webmanifest",
   "icons/192.png", "icons/512.png", "vendor/material-icons/MaterialIcons-Regular.ttf",
@@ -31,6 +33,11 @@ self.addEventListener("fetch", event => {
   if (!assets.includes(key)) return;
   event.respondWith((async () => {
     const cache = await caches.open(version);
+    // O Pages publica um conjunto completo de arquivos por commit.
+    if (published) {
+      const saved = await cache.match(key);
+      if (saved) return saved;
+    }
     try {
       const response = await fetch(event.request);
       if (response.ok) await cache.put(key, response.clone());
