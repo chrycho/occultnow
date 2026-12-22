@@ -328,28 +328,3 @@ The local circumstances calculations are based on astronomical routines adapted 
 OccultNow provides a complementary interface for accessing predictions and supporting stellar occultation observation planning.
 
 Observers should always check the latest prediction before conducting an observation.
-
-## Hosting the PWA on GitHub Pages
-
-The intended public entry point is `https://chrycho.github.io/occultnow/`.
-The Pages workflow publishes only `public/dashboard`. Python continues to serve
-the API at `https://occultnow.onrender.com`. Local development and the original
-Render URL still use the same origin for the interface and the API.
-
-1. Deploy the updated Python service on Render. If using the existing service,
-   you can instead set `FRONTEND_ORIGIN` to `https://chrycho.github.io` in its
-   environment. Use the origin without a path or trailing slash. An explicit
-   environment variable overrides the default in `wsgi.py`.
-2. In the GitHub repository, select **Settings → Pages → Source → GitHub Actions**.
-3. Once the changes are on `main`, select **Actions → Publish OccultNow → Run workflow**
-   on that branch. Repeat this manual step for each frontend release.
-4. Open the Pages URL and install the PWA from there. The previous Render
-   installation and its saved sites, settings and searches remain on the old
-   origin. Register sites again on Pages.
-
-Opening the dashboard does not wake the API. After inactivity the first
-uncached operation waits for a shared `/api/health` check, which never queries
-LIneA. The app shows a connection notice during a slow start. Each Pages
-release caches its own static files. Close all app tabs and reopen to activate
-a downloaded update. If changing domains, update both `config.js` and
-`FRONTEND_ORIGIN`.

@@ -64,7 +64,31 @@ async function testClassIntervals() {
   await direct.searchEvents(query);
 }
 
+async function testProtection() {
+  const query = new Params({date_from:"2026-12-22", date_to:"2026-12-22"});
+  for (const status of [429, 502, 503, 504]) {
+    let requests = 0;
+    const api = createApi({}, async () => {
+      requests++;
+      return {ok:false, status, json:async () => ({error:"Busy", retryAfter:20})};
+    });
+    const error = await api.searchEvents(query).catch(e => e);
+    check(requests === 1 && error.message.includes("20 s"), "Respect Retry-After");
+  }
+  const html = {ok:true, headers:{get: name => name === "Content-Type" ? "text/html" : null}};
+  const event = {id:"abc",date_time:"2026-12-22T12:00:00Z"};
+  for (const bad of [html, response({events:[event,event]}), response({events:[{}]}),
+                     response({events:[event], count:2})]) {
+    let requests = 0;
+    const api = createApi({}, async () => ++requests === 1 ? bad : response({events:[event]}));
+    const error = await api.searchEvents(query).catch(e => e);
+    check(error instanceof Error && !error.message.includes("<html"), "Bad data must fail safely");
+    check((await api.searchEvents(query)).count === 1 && requests === 2, "Recover without a polluted cache");
+  }
+}
+
 async function run() {
+  await testProtection();
   await testClassIntervals();
   await testColdStart();
   const proxy = createApi({proxyOrigin: "https://test.example"}, async url => {
@@ -100,7 +124,7 @@ async function run() {
     }
   });
   const start = Date.parse(fixture.filters.date_time_after), end = Date.parse(fixture.filters.date_time_before);
-  const days = createApi({}, async () => response({events: [start - 1, start, end - 1, end].map(t => ({date_time: new Date(t).toISOString()}))}));
+  const days = createApi({}, async () => response({events: [start - 1, start, end - 1, end].map(t => ({id: String(t), date_time: new Date(t).toISOString()}))}));
   const times = (await days.searchEvents(query)).events.map(e => Date.parse(e.date_time));
   check(times.join() === [start, end - 1].join(), "Local boundaries or duplicate dates");
   const failingDay = createApi({}, async url => {
@@ -145,7 +169,7 @@ async function run() {
     if (date === "2026-03-02" && requested.length <= 8) {
       return {ok: false, status: 502, json: async () => { throw new SyntaxError("HTML gateway response"); }};
     }
-    return response({events: [{date_time: date + "T12:00:00Z"}]});
+    return response({events: [{id:date, date_time: date + "T12:00:00Z"}]});
   });
   let incomplete;
   try { await partial.searchEvents(week); } catch (e) { incomplete = e; }
@@ -166,7 +190,7 @@ async function run() {
     sent++;
     await Promise.resolve();
     active--;
-    return response({events: [{date_time: JSON.parse(url.split("?")[1]).date_from+"T12:00:00Z"}]});
+    return response({events: [{id:String(sent), date_time: JSON.parse(url.split("?")[1]).date_from+"T12:00:00Z"}]});
   });
   const progress = [];
   const signal = {aborted:false};

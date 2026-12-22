@@ -105,14 +105,37 @@ function createApi({ mode = "proxy", proxyOrigin = "" }, request = fetch, onConn
   const direct = mode === "direct";
   // Uma única verificação para buscas e detalhes simultâneos, sem acessar o LIneA.
   let lastReady = 0, pendingHealth;
+  const htmlResponse = response => response.headers?.get("Content-Type")?.toLowerCase().includes("text/html");
+  function pause(ms, signal) {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) return reject(signal.reason || new Error("Cancelled"));
+      const timer = setTimeout(() => {
+        signal?.removeEventListener?.("abort", stop);
+        resolve();
+      }, ms);
+      function stop() {
+        clearTimeout(timer);
+        reject(signal.reason || new Error("Cancelled"));
+      }
+      signal?.addEventListener?.("abort", stop, { once: true });
+    });
+  }
+
   async function checkHealth() {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 90000);
     try {
-      const response = await request(proxyOrigin + "/api/health", {
-        cache: "no-store", signal: controller.signal, headers: { Accept: "application/json" }
-      });
-      if (!response.ok || !(await response.json()).ok) throw new Error();
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const response = await request(proxyOrigin + "/api/health", {
+          cache: "no-store", signal: controller.signal, headers: { Accept: "application/json" }
+        });
+        if (!attempt && htmlResponse(response) && response.status !== 429 && !response.headers.get("Retry-After")) {
+          await pause(3000, controller.signal);
+          continue;
+        }
+        if (!response.ok || (await response.json()).ok !== true) throw new Error();
+        break;
+      }
       lastReady = Date.now();
     } catch {
       throw new Error("Could not connect to OccultNow. Check your connection and try again.");
@@ -149,29 +172,57 @@ function createApi({ mode = "proxy", proxyOrigin = "" }, request = fetch, onConn
       await ensureReady(signal);
       if (signal?.aborted) throw signal.reason || new Error("Cancelled");
     }
-    const response = await request(url, { cache: "no-store", signal });
-    if (!direct && response.ok) lastReady = Date.now();
-    if (!response.ok) {
-      const error = await response.json().catch(() => null);
-      const failure = new Error(error?.error || `HTTP ${response.status}`);
-      failure.status = response.status;
-      failure.retryable = response.status === 504 || (response.status === 502 &&
-        (!error?.error || ["Remote service returned HTTP 502", "Could not reach remote service"].includes(error.error)));
-      throw failure;
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    if (signal?.aborted) throw signal.reason || new Error("Cancelled");
+    const cancel = () => controller?.abort();
+    const timer = setTimeout(cancel, 75000);
+    signal?.addEventListener?.("abort", cancel, { once: true });
+    try {
+      const response = await request(url, {
+        cache: "no-store", signal: controller?.signal ?? signal, headers: { Accept: "application/json" }
+      });
+      if (htmlResponse(response)) {
+        throw new Error("The server is not ready. Please wait and try again.");
+      }
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        const delay = data?.retryAfter ?? response.headers?.get("Retry-After");
+        const wait = Number(delay) > 0 ? ` Try again in ${Number(delay)} s.` : "";
+        const failure = new Error((data?.error || `HTTP ${response.status}`) + wait);
+        failure.status = response.status;
+        failure.retryable = !wait && (response.status === 504 || (response.status === 502 &&
+          (data?.upstreamStatus === 502 || !data?.error ||
+           ["Remote service returned HTTP 502", "Could not reach remote service"].includes(data.error))));
+        throw failure;
+      }
+      if (!data || typeof data !== "object") {
+        throw new Error("Invalid server response. Please try again.");
+      }
+      if (!direct) lastReady = Date.now();
+      return data;
+    } catch (error) {
+      if (controller?.signal?.aborted && !signal?.aborted) {
+        lastReady = 0;
+        throw new Error("The server took too long to respond. Please try again.");
+      }
+      if (!error.status && !signal?.aborted) lastReady = 0;
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener?.("abort", cancel);
     }
-    return response.json();
   }
 
   async function searchDay(query, fetchDay) {
     if (direct) return searchLinea(query, fetchDay);
     const data = await fetchDay(`${proxyOrigin}/api/events?${query}`);
-    if (!Array.isArray(data?.events)) throw new Error("Invalid event response from the server. Please retry the search.");
+    if (!Array.isArray(data?.events) || (data.count != null && data.count !== data.events.length)) throw new Error("Invalid event response from the server. Please retry the search.");
     return data;
   }
 
   const ttl = 3 * 60 * 60 * 1000;
   const days = new Map();
-  const prefix = "occ-days-v1:" + mode + ":" + proxyOrigin + ":";
+  const prefix = "occ-days-v2:" + mode + ":" + proxyOrigin + ":";
   const indexKey = prefix + "index";
   let index = [];
   try {
@@ -203,7 +254,7 @@ function createApi({ mode = "proxy", proxyOrigin = "" }, request = fetch, onConn
     } catch { /* Uma quota cheia não invalida a busca. */ }
   }
 
-  // Os limites do período são aplicados depois de recuperar cada dia UTC inteiro.
+  // Cada parte respeita o intervalo solicitado e os limites do dia UTC.
   async function searchEvents(query, onProgress, { signal, refresh = false } = {}) {
     const { start, end } = searchInterval(query);
     if (!Number.isFinite(start) || !Number.isFinite(end)) throw new Error("Invalid date range");
@@ -237,8 +288,13 @@ function createApi({ mode = "proxy", proxyOrigin = "" }, request = fetch, onConn
         return read(url, signal);
       });
       check();
-      if (result.events.some(event => !Number.isFinite(Date.parse(event?.date_time)))) {
-        throw new Error("Invalid event date from server");
+      const ids = new Set();
+      for (const event of result.events) {
+        const id = String(event?.id ?? "");
+        if (!/^[A-Za-z0-9_-]{1,128}$/.test(id) || ids.has(id) || !Number.isFinite(Date.parse(event.date_time))) {
+          throw new Error("Incomplete or duplicate event data. Please retry the search.");
+        }
+        ids.add(id);
       }
       const day = { ...result, fetchedAt: result.fetchedAt ?? Date.now() };
       rememberDay(key, day);
@@ -256,6 +312,7 @@ function createApi({ mode = "proxy", proxyOrigin = "" }, request = fetch, onConn
         check();
         if (!error.retryable) throw error;
         onProgress?.(done, total, date);
+        await pause(1500, signal);
         try {
           result = await loadDay(date);
         } catch (retryError) {

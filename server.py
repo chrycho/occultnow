@@ -2,11 +2,12 @@
 """Local server and LIneA proxy for the phone display."""
 from __future__ import annotations
 import argparse,json,math,mimetypes,re,socket,threading,time,urllib.error,urllib.parse,urllib.request,webbrowser
+from http.client import HTTPException
 from datetime import datetime,time as daytime,timedelta,timezone
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+import proxy_limits as limits
 from zoneinfo import ZoneInfo
 
 ROOT=Path(__file__).resolve().parent
@@ -15,15 +16,19 @@ API_URL="https://solarsystem.linea.org.br/api/occultations/"
 CACHE_SECONDS=10*60
 PREDICTION_CACHE_SECONDS=3*60*60
 
-# Cache compartilhado entre as threads para reduzir chamadas às APIs externas.
-_cache:dict[str,tuple[float,dict[str,Any]]]={}
-_lock=threading.Lock()
+_responses = limits.ResponseCache()
+_cache = _responses.entries
 
-# Lê um número da query string e o limita ao intervalo permitido.
 def bounded(q,key,default,low,high):
-    try:value=float(q.get(key,[str(default)])[0])
-    except (TypeError,ValueError):value=default
-    return min(high,max(low,value))
+    if key not in q:
+        return default
+    try:
+        value = float(q[key][0])
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{key} must be numeric") from exc
+    if not low <= value <= high:
+        raise ValueError(f"{key} must be between {low} and {high}")
+    return value
 
 # Retorna um filtro numérico opcional; campos vazios não são enviados à API.
 def optional_bounded(q,key,low,high):
@@ -64,7 +69,18 @@ def observation_timezone(name):
 def event_url(q):
     period=q.get("period",[""])[0].strip()
     durations={"next24h":timedelta(hours=24),"nextweek":timedelta(days=7),"nextmonth":timedelta(days=30)}
-    if "date_time_after" in q or "date_time_before" in q:
+    if period and period not in durations:
+        raise ValueError("Unknown period")
+    if any(len(values) != 1 for values in q.values()):
+        raise ValueError("Repeated query parameter")
+    if q.get("nightside", ["true"])[0].lower() not in {"1","true","yes","on","0","false","no","off"}:
+        raise ValueError("Invalid nightside filter")
+    if q.get("refresh", ["0"])[0] not in {"0","1"}:
+        raise ValueError("Invalid refresh flag")
+    exact = "date_time_after" in q or "date_time_before" in q
+    if sum((exact, bool(period), "date_from" in q or "date_to" in q)) > 1:
+        raise ValueError("Choose only one date range format")
+    if exact:
         try:
             start, end = (datetime.fromisoformat(q.get(key, [""])[0].replace("Z", "+00:00"))
                           for key in ("date_time_after", "date_time_before"))
@@ -97,7 +113,17 @@ def event_url(q):
         if incremental_start.tzinfo is None:raise ValueError("after must include a time zone")
         incremental_start=incremental_start.astimezone(timezone.utc)
         if incremental_start>start:start=incremental_start
-    params={"date_time_after":start.astimezone(timezone.utc).isoformat().replace("+00:00","Z"),"date_time_before":end.astimezone(timezone.utc).isoformat().replace("+00:00","Z"),"latitude":f'{required_coordinate(q,"latitude",-90,90):.6f}',"longitude":f'{required_coordinate(q,"longitude",-180,180):.6f}',"location_radius":f'{bounded(q,"radius",100,1,2000):g}',"magnitude_max":f'{bounded(q,"magnitude",15,-10,30):g}',"closest_approach_uncertainty_km_max":f'{bounded(q,"uncertainty",200,0,100000):g}',"nightside":str(q.get("nightside",["true"])[0].lower() in {"1","true","yes","on"}).lower(),"ordering":"date_time","pageSize":str(int(bounded(q,"limit",50,1,100)))}
+    span = end.astimezone(timezone.utc) - start.astimezone(timezone.utc)
+    if span <= timedelta(0):
+        raise ValueError("Start must precede end")
+    if span > timedelta(days=31):
+        raise ValueError("Use intervals of at most 31 days per request")
+    if q.get("base_dynclass", [""])[0] and q.get("dynclass", [""])[0]:
+        raise ValueError("Choose only one dynamic class filter")
+    limit = bounded(q, "limit", 50, 1, 100)
+    if not float(limit).is_integer():
+        raise ValueError("limit must be an integer")
+    params={"date_time_after":start.astimezone(timezone.utc).isoformat().replace("+00:00","Z"),"date_time_before":end.astimezone(timezone.utc).isoformat().replace("+00:00","Z"),"latitude":f'{required_coordinate(q,"latitude",-90,90):.6f}',"longitude":f'{required_coordinate(q,"longitude",-180,180):.6f}',"location_radius":f'{bounded(q,"radius",100,1,2000):g}',"magnitude_max":f'{bounded(q,"magnitude",15,-10,30):g}',"closest_approach_uncertainty_km_max":f'{bounded(q,"uncertainty",200,0,100000):g}',"nightside":str(q.get("nightside",["true"])[0].lower() in {"1","true","yes","on"}).lower(),"ordering":"date_time","pageSize":str(int(limit))}
     for key in ("base_dynclass", "dynclass"):
         value = q.get(key, [""])[0].strip()
         if value:
@@ -105,13 +131,29 @@ def event_url(q):
                 raise ValueError("Invalid dynamic class")
             params[key] = value
     optional_filters={"magnitude_drop_min":optional_bounded(q,"magnitude_drop",1,24),"event_duration_min":optional_bounded(q,"event_duration",0,100000),"diameter_min":optional_bounded(q,"diameter_min",0,1000000),"diameter_max":optional_bounded(q,"diameter_max",0,1000000)}
+    if optional_filters["diameter_min"] and optional_filters["diameter_max"]:
+        if float(q["diameter_min"][0]) > float(q["diameter_max"][0]):
+            raise ValueError("Minimum diameter cannot exceed maximum diameter")
     params.update({key:value for key,value in optional_filters.items() if value is not None})
     return f"{API_URL}?{urllib.parse.urlencode(params)}"
 
 # Faz uma requisição HTTP externa esperando uma resposta JSON.
 def get_json(url,timeout=45):
     req=urllib.request.Request(url,headers={"Accept":"application/json","User-Agent":"Occultation-Phone-Display/2.0"})
-    with urllib.request.urlopen(req,timeout=timeout) as response:return json.load(response)
+    limits.outbound.reserve()
+    try:
+        with urllib.request.urlopen(req, timeout=min(timeout, limits.remaining())) as response:
+            body = limits.read_body(response)
+            try:
+                return json.loads(body)
+            except (UnicodeError, ValueError, RecursionError) as exc:
+                raise PaginationError("Invalid remote response") from exc
+    except urllib.error.HTTPError as exc:
+        delay = limits.retry_seconds(exc.headers.get("Retry-After") if exc.headers else None)
+        if delay is not None or exc.code in (429, 503):
+            limits.outbound.pause(delay if delay is not None else 5)
+        exc.close()
+        raise
 
 class PaginationError(Exception):
     """A resposta remota não permite garantir que a busca esteja completa."""
@@ -119,11 +161,23 @@ class PaginationError(Exception):
 class EventDetailsError(Exception):
     """O serviço remoto não retornou dados válidos para os detalhes do evento."""
 
+def validate_event(row):
+    identifier = row.get("id")
+    if type(identifier) not in (str, int) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", str(identifier)):
+        raise EventDetailsError("Remote service returned an invalid event identifier")
+    try:
+        instant = datetime.fromisoformat(row["date_time"].replace("Z", "+00:00"))
+        if instant.tzinfo is None:
+            raise ValueError
+    except (KeyError, AttributeError, TypeError, ValueError) as exc:
+        raise EventDetailsError("Remote service returned an invalid event date") from exc
+    return str(identifier)
+
 def get_event_details(url):
     payload=get_json(url)
-    if not isinstance(payload,dict) or not payload.get("id") or not payload.get("date_time"):
+    if not isinstance(payload,dict):
         raise EventDetailsError("Remote service returned invalid event details")
-    if str(payload["id"])!=urllib.parse.urlsplit(url).path.rstrip("/").rsplit("/",1)[-1]:
+    if validate_event(payload)!=urllib.parse.urlsplit(url).path.rstrip("/").rsplit("/",1)[-1]:
         raise EventDetailsError("Remote service returned a different event")
     extra=("ra_star_deg","dec_star_deg","ra","dec","vel","geocentric_distance","ca","pa","pmra","pmdec","off_ra","off_dec","predict_step","diameter_err_min","diameter_err_max")
     return {**compact(payload),**{key:payload.get(key) for key in extra}}
@@ -151,11 +205,14 @@ def get_all_events(url):
     params.pop("page",None)
     page=1
     visited=set()
+    identifiers=set()
     events=[]
     count=None
     received=0
     while True:
         if page in visited:raise PaginationError("Remote pagination repeated a page; please retry the search")
+        if len(visited) >= limits.MAX_PAGES:
+            raise limits.LimitExceeded
         visited.add(page)
         params["page"]=[str(page)]
         page_url=urllib.parse.urlunsplit(parsed._replace(query=urllib.parse.urlencode(params,doseq=True)))
@@ -180,12 +237,19 @@ def get_all_events(url):
         if not isinstance(rows,list) or any(not isinstance(row,dict) for row in rows):
             raise PaginationError("Remote service returned invalid event rows")
         received+=len(rows)
-        events.extend(compact(row) for row in rows)
+        if received > limits.MAX_EVENTS or (count is not None and count > limits.MAX_EVENTS):
+            raise limits.LimitExceeded
+        for row in rows:
+            identifier = validate_event(row)
+            if identifier in identifiers:
+                raise PaginationError("Remote service repeated an event identifier")
+            identifiers.add(identifier)
+            events.append(compact(row))
         if next_page is None:
             if count is not None and received!=count:
                 raise PaginationError("Remote pagination ended before all results were received; please retry the search")
             return {"events":events,"count":received,"pages":len(visited)}
-        if type(next_page) is not int or next_page<=page or not rows:
+        if type(next_page) is not int or next_page != page + 1 or not rows:
             raise PaginationError("Remote service returned invalid pagination; please retry the search")
         if count is not None and received>=count:
             raise PaginationError("Remote pagination exceeds the result count; please retry the search")
@@ -193,25 +257,11 @@ def get_all_events(url):
 
 # Cada entrada guarda o vencimento. Falhas não substituem resultados completos.
 def cached(url, loader, *, refresh=False):
-    now = time.time()
-    with _lock:
-        found = _cache.get(url)
-        if not refresh and found and now < found[0]:
-            return found[1], True
-    value = loader(url)
-    ttl = CACHE_SECONDS
     if loader is get_all_events:
-        ttl = PREDICTION_CACHE_SECONDS
-        value = {**value, "fetchedAt": int(now * 1000)}
-    with _lock:
-        for key, (expires, _) in list(_cache.items()):
-            if now >= expires:
-                del _cache[key]
-        _cache.pop(url, None)
-        if len(_cache) >= 32:
-            del _cache[next(iter(_cache))]
-        _cache[url] = (now + ttl, value)
-    return value, False
+        def predictions(key):
+            return {**loader(key), "fetchedAt": int(time.time() * 1000)}
+        return _responses.get(url, predictions, PREDICTION_CACHE_SECONDS, refresh)
+    return _responses.get(url, loader, CACHE_SECONDS, refresh)
 
 
 def api_response(path, query):
@@ -220,7 +270,7 @@ def api_response(path, query):
         if path == "/api/health":
             return {"ok": True}, HTTPStatus.OK
         if path == "/api/events":
-            params = urllib.parse.parse_qs(query)
+            params = urllib.parse.parse_qs(query, keep_blank_values=True, max_num_fields=40)
             url = event_url(params)
             payload, hit = cached(url, get_all_events, refresh=params.get("refresh") == ["1"])
         else:
@@ -235,6 +285,10 @@ def api_response(path, query):
             value, hit = cached(url, get_event_paths if paths else get_event_details)
             payload = {"paths" if paths else "event": value}
         return {**payload, "cached": hit, "source": "LIneA Solar System Portal"}, HTTPStatus.OK
+    except limits.Busy as exc:
+        return {"error": "Server busy.", "code": "busy", "retryAfter": exc.delay}, HTTPStatus.TOO_MANY_REQUESTS
+    except limits.LimitExceeded:
+        return {"error": "Too many results. Narrow the interval or filters.", "code": "result_limit"}, HTTPStatus.UNPROCESSABLE_ENTITY
     except json.JSONDecodeError:
         return {"error": "Invalid remote response"}, HTTPStatus.BAD_GATEWAY
     except ValueError as exc:
@@ -242,9 +296,16 @@ def api_response(path, query):
     except (PaginationError, EventDetailsError) as exc:
         return {"error": str(exc)}, HTTPStatus.BAD_GATEWAY
     except urllib.error.HTTPError as exc:
+        status = HTTPStatus(exc.code) if exc.code in (429, 503, 504) else HTTPStatus.BAD_GATEWAY
+        payload = {"error": f"Remote service returned HTTP {exc.code}", "upstreamStatus": exc.code}
         if exc.code == 504:
-            return {"error": "Remote service timed out"}, HTTPStatus.GATEWAY_TIMEOUT
-        return {"error": f"Remote service returned HTTP {exc.code}"}, HTTPStatus.BAD_GATEWAY
+            payload["error"] = "Remote service timed out"
+        delay = limits.retry_seconds(exc.headers.get("Retry-After") if exc.headers else None)
+        if delay is not None:
+            payload["retryAfter"] = delay
+        return payload, status
+    except (HTTPException, ConnectionError):
+        return {"error": "Could not reach remote service"}, HTTPStatus.BAD_GATEWAY
     except urllib.error.URLError as exc:
         if isinstance(exc.reason, TimeoutError):
             return {"error": "Remote service timed out"}, HTTPStatus.GATEWAY_TIMEOUT
@@ -262,7 +323,15 @@ class Handler(SimpleHTTPRequestHandler):
     server_version="OccDisplay/2.0"
     def __init__(self,*a,**kw):super().__init__(*a,directory=str(STATIC_DIR),**kw)
     def send_json(self,p,status=HTTPStatus.OK):
-        body=json.dumps(p,ensure_ascii=False).encode();self.send_response(status);self.send_header("Content-Type","application/json; charset=utf-8");self.send_header("Content-Length",str(len(body)));self.send_header("Cache-Control","no-store");self.end_headers();self.wfile.write(body)
+        body = json.dumps(p, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        if "retryAfter" in p:
+            self.send_header("Retry-After", str(p["retryAfter"]))
+        self.end_headers()
+        self.wfile.write(body)
     def do_GET(self):
         parsed = urllib.parse.urlsplit(self.path)
         if parsed.path.startswith("/api/"):

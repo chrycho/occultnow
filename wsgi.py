@@ -19,13 +19,20 @@ def application(environ, start_response):
     mime = "text/plain; charset=utf-8"
     if method not in ("GET", "HEAD"):
         status, body = HTTPStatus.METHOD_NOT_ALLOWED, b"Method not allowed"
-        headers.append(("Allow", "GET, HEAD"))
+        headers.append(("Allow", "GET" if path.startswith("/api/events") else "GET, HEAD"))
     elif path.startswith("/api/"):
         headers.extend([("Cache-Control", "no-store"), ("Vary", "Origin")])
         allowed = os.getenv("FRONTEND_ORIGIN", "https://chrycho.github.io")
         if allowed and allowed == environ.get("HTTP_ORIGIN"):
             headers.append(("Access-Control-Allow-Origin", allowed))
-        data, status = api_response(path, environ.get("QUERY_STRING", ""))
+        if method == "HEAD" and path != "/api/health":
+            status, data = HTTPStatus.METHOD_NOT_ALLOWED, {"error": "Use GET for event data"}
+            headers.append(("Allow", "GET"))
+        else:
+            data, status = api_response(path, environ.get("QUERY_STRING", ""))
+        if "retryAfter" in data:
+            headers.extend([("Retry-After", str(data["retryAfter"])),
+                            ("Access-Control-Expose-Headers", "Retry-After")])
         body = json.dumps(data, ensure_ascii=False).encode()
         mime = "application/json; charset=utf-8"
     else:

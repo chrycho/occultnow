@@ -1,5 +1,12 @@
 # OccultNow changelog
 
+## v0.1.0-beta.3
+
+- Share concurrent requests for the same data and limit time, volume, cache size and provider traffic.
+- Reject invalid filters and incomplete or duplicate events before caching. Retain previous valid results after a failed refresh.
+- Respect provider backoff, handle startup HTML and bound waits for data.
+- Publish GitHub Pages manually after the backend, using a cache per version and commit.
+
 ## v0.1.0-beta.2
 
 - Choose local start and end times and filter predictions by dynamic class or subclass.

@@ -14,7 +14,7 @@ const assets = [
 ].map(path => new URL(path, self.registration.scope).href);
 
 self.addEventListener("install", event => {
-  event.waitUntil(caches.open(version).then(cache => cache.addAll(assets)));
+  event.waitUntil(caches.open(version).then(cache => cache.addAll(assets.map(url => new Request(url, { cache: "reload" })))));
 });
 
 self.addEventListener("activate", event => {
